@@ -62,9 +62,21 @@ const RECENTS_LOCATION = "\u0000recents";
  * applyDrawerHeaderVisibility): the header is not guaranteed to be a
  * descendant of any ancestor of this view, so ancestor-keyed rules and
  * marking a possibly-wrong element both failed on device.
+ * Current builds also spell the vault-name switcher
+ * `.workspace-drawer-vault-switcher` / `.workspace-drawer-header-switcher`
+ * inside the header row (Vault Nickname main.ts:171, Motions
+ * hint-mode.ts:56, Sidebar Manager main.ts:598), so match those too.
+ * Deliberately NOT matched: `.workspace-drawer-tab-options` - in
+ * current builds that is the drawer tab-selector row (Sidebar
+ * Manager obsidian-internals.ts:12, "the view selector plus its
+ * pop-up list"), not the vault-name header; hiding it would remove
+ * tab switching.
  */
 const DRAWER_HEADER_SELECTOR =
-	".workspace-drawer-header, .workspace-drawer-active-tab-header";
+	".workspace-drawer-header, .workspace-drawer-active-tab-header, .workspace-drawer-vault-switcher, .workspace-drawer-header-switcher";
+/** Vault-switcher click targets inside the drawer header, newest first. */
+const DRAWER_HEADER_SWITCHER_SELECTOR =
+	".workspace-drawer-header-switcher, .workspace-drawer-vault-switcher, .workspace-drawer-header-name, .workspace-drawer-header-name-text";
 /** Body class: hide the drawer header while this view is the visible tab. */
 const DRAWER_HEADER_BODY_CLASS = "mobile-explorer-drawer-header-hidden";
 
@@ -227,6 +239,10 @@ export class MobileExplorerView extends ItemView {
 		this.drawerInnerEl = null;
 		this.drawerHeaderElCached?.removeClass("mobile-explorer-hide-drawer-header");
 		this.drawerHeaderElCached = null;
+		// The internals header may be a different node than the cached
+		// DOM-found one; clear it too so other tabs/drawers show
+		// Obsidian's header again after this view closes.
+		this.mobileDrawerInternals().headerEl?.removeClass("mobile-explorer-hide-drawer-header");
 		if (this.drawerHeaderHiddenByUs) {
 			activeDocument.body.removeClass(DRAWER_HEADER_BODY_CLASS);
 			this.drawerHeaderHiddenByUs = false;
@@ -268,6 +284,21 @@ export class MobileExplorerView extends ItemView {
 			this.retargetDrawerObservers();
 			this.applyDrawerHeaderVisibility();
 		});
+		// Tab switches and layout rebuilds are what change whether this view
+		// is the visible drawer tab (a switch away must restore Obsidian's
+		// header; a switch back must hide it again). Re-check through the
+		// same coalesced 50ms reconcile as the mutation observer - never
+		// synchronously - so these events cannot re-enter apply() or loop.
+		this.registerEvent(
+			this.app.workspace.on("active-leaf-change", () => {
+				this.scheduleDrawerReconcile();
+			})
+		);
+		this.registerEvent(
+			this.app.workspace.on("layout-change", () => {
+				this.scheduleDrawerReconcile();
+			})
+		);
 		this.drawerObserver = new IntersectionObserver((entries) => {
 			this.drawerVisible = entries.some((e) => e.isIntersecting);
 			this.applyDrawerHeaderVisibility();
@@ -311,6 +342,7 @@ export class MobileExplorerView extends ItemView {
 			this.containerEl.closest<HTMLElement>(
 				".workspace-drawer, .workspace-drawer-inner"
 			) ??
+			this.mobileDrawerInternals().containerEl ??
 			activeDocument.body;
 		if (target === this.drawerWatchRoot) return;
 		this.drawerWatchRoot = target;
@@ -343,6 +375,51 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	/**
+	 * The mobile drawer's undocumented internals, read defensively
+	 * (the Sidebar Manager pattern, obsidian-internals.ts): the
+	 * left split IS the mobile drawer, and its `headerEl` holds the
+	 * vault name / switcher, file counts, settings and pin buttons.
+	 * DOM walks miss this element when Obsidian mounts it outside
+	 * this view's ancestor chain, which is how the duplicate header
+	 * survived the 1.0.40 body-class fix on current builds. Every
+	 * field is optional: a missing field just falls back to the DOM
+	 * search, never throws.
+	 */
+	private mobileDrawerInternals(): {
+		containerEl: HTMLElement | null;
+		headerEl: HTMLElement | null;
+		currentTab: number | null;
+		children: unknown[] | null;
+	} {
+		const none = {
+			containerEl: null,
+			headerEl: null,
+			currentTab: null,
+			children: null,
+		};
+		try {
+			const split = this.app.workspace.leftSplit as unknown as
+				| {
+					type?: string;
+					containerEl?: HTMLElement;
+					headerEl?: HTMLElement;
+					currentTab?: number;
+					children?: unknown[];
+				}
+				| null;
+			if (!split || split.type !== "mobile-drawer") return none;
+			return {
+				containerEl: split.containerEl ?? null,
+				headerEl: split.headerEl ?? null,
+				currentTab: typeof split.currentTab === "number" ? split.currentTab : null,
+				children: Array.isArray(split.children) ? split.children : null,
+			};
+		} catch {
+			return none;
+		}
+	}
+
+	/**
 	 * The drawer/tab container that owns both this view and Obsidian's
 	 * drawer header. Walk up from the view and take the nearest ancestor
 	 * that actually contains a .workspace-drawer-header; that ancestor is
@@ -365,6 +442,12 @@ export class MobileExplorerView extends ItemView {
 	 * null (never throws) when no header exists yet.
 	 */
 	private findDrawerHeader(): HTMLElement | null {
+		// Current builds: the drawer internals name the header element
+		// directly (Sidebar Manager reads `headerEl` the same way). It
+		// is the same element the selector below matches, so this also
+		// keeps the vault-switcher click working when DOM walks miss.
+		const internalsHeader = this.mobileDrawerInternals().headerEl;
+		if (internalsHeader?.isConnected) return internalsHeader;
 		const root = this.findDrawerTabRoot();
 		const inRoot = root?.querySelector<HTMLElement>(DRAWER_HEADER_SELECTOR);
 		if (inRoot) return inRoot;
@@ -424,6 +507,17 @@ export class MobileExplorerView extends ItemView {
 				else header.removeClass("mobile-explorer-hide-drawer-header");
 			}
 		}
+		// Hide via the internals header element too (Sidebar Manager
+		// hides `drawer.headerEl` whole on phones). Guarded like the
+		// toggle above: only touch the class when it must change, so
+		// the childList observer can never re-enter on our own writes.
+		const internalsHeader = this.mobileDrawerInternals().headerEl;
+		if (internalsHeader && internalsHeader !== header) {
+			if (internalsHeader.hasClass("mobile-explorer-hide-drawer-header") !== visible) {
+				if (visible) internalsHeader.addClass("mobile-explorer-hide-drawer-header");
+				else internalsHeader.removeClass("mobile-explorer-hide-drawer-header");
+			}
+		}
 		if (root) {
 			const want = visible;
 			if (root.hasClass("mobile-explorer-owns-header") !== want) {
@@ -467,6 +561,20 @@ export class MobileExplorerView extends ItemView {
 	 * the view is the full drawer height, so its box always overlaps.
 	 */
 	private isViewInOpenDrawer(): boolean {
+		// Internals first: the drawer knows which child tab is showing.
+		// Our leaf is one of its children; visible only while it is the
+		// current tab. (The DOM drawer element is the same node as the
+		// internals containerEl, so the checks below still cover the
+		// open/closed state; this settles the tab-switch case the
+		// IntersectionObserver cannot see.)
+		const internals = this.mobileDrawerInternals();
+		if (
+			internals.children &&
+			internals.currentTab !== null &&
+			internals.children.includes(this.leaf)
+		) {
+			return internals.children[internals.currentTab] === this.leaf;
+		}
 		const drawer =
 			this.containerEl.closest<HTMLElement>(".workspace-drawer") ??
 			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner");
@@ -528,7 +636,7 @@ export class MobileExplorerView extends ItemView {
 		}
 		const target =
 			header?.querySelector<HTMLElement>(
-				".workspace-drawer-header-switcher, .workspace-drawer-header-name"
+				DRAWER_HEADER_SWITCHER_SELECTOR
 			) ?? null;
 		if (target) {
 			target.click();

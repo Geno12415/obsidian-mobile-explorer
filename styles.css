@@ -514,7 +514,9 @@ body:not(.is-mobile) .mobile-explorer-empty {
    drawer tab. Matches the header wherever Obsidian mounted it, under
    either the pre-1.11 or the 1.11 header class. */
 body.mobile-explorer-drawer-header-hidden .workspace-drawer-header,
-body.mobile-explorer-drawer-header-hidden .workspace-drawer-active-tab-header {
+body.mobile-explorer-drawer-header-hidden .workspace-drawer-active-tab-header,
+body.mobile-explorer-drawer-header-hidden .workspace-drawer-vault-switcher,
+body.mobile-explorer-drawer-header-hidden .workspace-drawer-header-switcher {
 	display: none !important;
 }
 
@@ -523,7 +525,9 @@ body.mobile-explorer-drawer-header-hidden .workspace-drawer-active-tab-header {
 }
 
 .is-mobile .mobile-explorer-owns-header .workspace-drawer-header,
-.is-mobile .mobile-explorer-owns-header .workspace-drawer-active-tab-header {
+.is-mobile .mobile-explorer-owns-header .workspace-drawer-active-tab-header,
+.is-mobile .mobile-explorer-owns-header .workspace-drawer-vault-switcher,
+.is-mobile .mobile-explorer-owns-header .workspace-drawer-header-switcher {
 	display: none;
 }
 
