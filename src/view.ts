@@ -118,12 +118,13 @@ export class MobileExplorerView extends ItemView {
 	private selectionMode = false;
 	private drawerObserver: IntersectionObserver | null = null;
 	private drawerHeaderObserver: MutationObserver | null = null;
-	private drawerClassObserver: MutationObserver | null = null;
 	private drawerWatchRoot: HTMLElement | null = null;
 	private drawerInnerEl: HTMLElement | null = null;
 	private drawerHeaderElCached: HTMLElement | null = null;
 	private drawerVisible = false;
 	private drawerSwitcherRendered = false;
+	// Coalesced re-check scheduled from drawer mutations; cleared on close.
+	private drawerReconcileTimer: number | null = null;
 	private drawerHeaderHiddenByUs = false;
 	private lastTouchAt = 0;
 
@@ -217,9 +218,11 @@ export class MobileExplorerView extends ItemView {
 		this.drawerObserver = null;
 		this.drawerHeaderObserver?.disconnect();
 		this.drawerHeaderObserver = null;
-		this.drawerClassObserver?.disconnect();
-		this.drawerClassObserver = null;
 		this.drawerWatchRoot = null;
+		if (this.drawerReconcileTimer !== null) {
+			window.clearTimeout(this.drawerReconcileTimer);
+			this.drawerReconcileTimer = null;
+		}
 		this.drawerInnerEl?.removeClass("mobile-explorer-owns-header");
 		this.drawerInnerEl = null;
 		this.drawerHeaderElCached?.removeClass("mobile-explorer-hide-drawer-header");
@@ -261,7 +264,10 @@ export class MobileExplorerView extends ItemView {
 		// The drawer is sometimes not in its final place when onOpen runs.
 		// Resolve lazily and retry once layout is ready.
 		this.applyDrawerHeaderVisibility();
-		this.app.workspace.onLayoutReady(() => this.applyDrawerHeaderVisibility());
+		this.app.workspace.onLayoutReady(() => {
+			this.retargetDrawerObservers();
+			this.applyDrawerHeaderVisibility();
+		});
 		this.drawerObserver = new IntersectionObserver((entries) => {
 			this.drawerVisible = entries.some((e) => e.isIntersecting);
 			this.applyDrawerHeaderVisibility();
@@ -273,23 +279,24 @@ export class MobileExplorerView extends ItemView {
 		// watched root is re-resolved on every apply: Obsidian can move
 		// the view into its final drawer after onOpen, and watching the
 		// node captured here would miss the rebuilt header entirely.
-		// Attribute changes on the drawer itself are watched too, so a
-		// drawer open/close class flip re-evaluates visibility at once
-		// instead of waiting for an intersection callback that a
-		// transform-driven drawer may never deliver.
+		// Only childList is observed (1.0.44): watching class attributes
+		// while toggling classes on the watched drawer looped forever
+		// and froze the app. Drawer open/close still re-evaluates via
+		// the IntersectionObserver above.
 		if (typeof MutationObserver !== "undefined") {
+			// Never re-enter apply synchronously from a mutation callback:
+			// apply mutates the watched subtree (classes, header redraw),
+			// which re-fires the observer — on Android that loop presents
+			// as a frozen app (1.0.44). Coalesce to one deferred re-check.
 			this.drawerHeaderObserver = new MutationObserver(() => {
-				this.applyDrawerHeaderVisibility();
-			});
-			this.drawerClassObserver = new MutationObserver(() => {
-				this.applyDrawerHeaderVisibility();
+				this.scheduleDrawerReconcile();
 			});
 			this.retargetDrawerObservers();
 		}
 	}
 
 	/**
-	 * Point both mutation observers at the current drawer tab root (or
+	 * Point the mutation observer at the current drawer tab root (or
 	 * the document body before the view is placed). No-op when the
 	 * target has not changed, so repeated applies stay cheap.
 	 */
@@ -298,7 +305,7 @@ export class MobileExplorerView extends ItemView {
 		// setupDrawerHeader; until they exist there is nothing to
 		// point anywhere, and recording the target now would make
 		// the real retarget below a no-op.
-		if (!this.drawerHeaderObserver && !this.drawerClassObserver) return;
+		if (!this.drawerHeaderObserver) return;
 		const target =
 			this.findDrawerTabRoot() ??
 			this.containerEl.closest<HTMLElement>(
@@ -307,22 +314,32 @@ export class MobileExplorerView extends ItemView {
 			activeDocument.body;
 		if (target === this.drawerWatchRoot) return;
 		this.drawerWatchRoot = target;
-		this.drawerHeaderObserver?.disconnect();
-		this.drawerClassObserver?.disconnect();
-		this.drawerHeaderObserver?.observe(target, {
+		this.drawerHeaderObserver.disconnect();
+		// ONE observer only, on the drawer element itself (1.0.44):
+		// the old class observer watched the drawer for class changes
+		// while apply() toggled classes on that same element — a
+		// self-triggering loop. Watching childList on the tab root
+		// still catches a rebuilt header; open/close is also covered
+		// by the IntersectionObserver above. Attributes are NOT
+		// observed, so our own class toggles cannot re-enter.
+		this.drawerHeaderObserver.observe(target, {
 			childList: true,
 			subtree: true,
 		});
-		// Drawer open/close is signalled by classes on the drawer
-		// element (is-open / mod-open and friends), not by layout.
-		const drawer =
-			this.containerEl.closest<HTMLElement>(".workspace-drawer") ??
-			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner") ??
-			target;
-		this.drawerClassObserver?.observe(drawer, {
-			attributes: true,
-			attributeFilter: ["class"],
-		});
+	}
+
+	/**
+	 * Coalesce drawer-mutation callbacks into one deferred re-check.
+	 * applyDrawerHeaderVisibility() mutates the watched subtree, so
+	 * calling it synchronously from the observer re-fires the observer;
+	 * deferring + coalescing breaks that loop (freeze fix, 1.0.44).
+	 */
+	private scheduleDrawerReconcile() {
+		if (this.drawerReconcileTimer !== null) return;
+		this.drawerReconcileTimer = window.setTimeout(() => {
+			this.drawerReconcileTimer = null;
+			this.applyDrawerHeaderVisibility();
+		}, 50);
 	}
 
 	/**
@@ -375,6 +392,8 @@ export class MobileExplorerView extends ItemView {
 	 */
 	private applyDrawerHeaderVisibility() {
 		if (this.isDesktop || !Platform.isMobile) return;
+		// Safe now (1.0.44): single childList observer + guarded class
+		// toggles below mean retargeting cannot re-trigger itself.
 		this.retargetDrawerObservers();
 		const header = this.findDrawerHeader();
 		if (header !== this.drawerHeaderElCached) {
@@ -394,13 +413,23 @@ export class MobileExplorerView extends ItemView {
 			(!this.drawerVisible &&
 				this.containerEl.isConnected &&
 				this.isViewInOpenDrawer());
+		// Only touch classes when the state actually changes (1.0.44):
+		// Obsidian's classList.add/remove still queue a mutation even
+		// when the class is already present/absent, so unconditional
+		// toggles fed the observer loop on every apply.
 		if (header) {
-			if (visible) header.addClass("mobile-explorer-hide-drawer-header");
-			else header.removeClass("mobile-explorer-hide-drawer-header");
+			const want = visible;
+			if (header.hasClass("mobile-explorer-hide-drawer-header") !== want) {
+				if (want) header.addClass("mobile-explorer-hide-drawer-header");
+				else header.removeClass("mobile-explorer-hide-drawer-header");
+			}
 		}
 		if (root) {
-			if (visible) root.addClass("mobile-explorer-owns-header");
-			else root.removeClass("mobile-explorer-owns-header");
+			const want = visible;
+			if (root.hasClass("mobile-explorer-owns-header") !== want) {
+				if (want) root.addClass("mobile-explorer-owns-header");
+				else root.removeClass("mobile-explorer-owns-header");
+			}
 		}
 		// Primary hide mechanism: a class on <body>. CSS keyed off body
 		// matches the header wherever Obsidian mounted it (sibling of
@@ -409,8 +438,10 @@ export class MobileExplorerView extends ItemView {
 		// missed on 1.11 markup when the found element/root was not
 		// the visible header. The element/ancestor classes stay as
 		// belt-and-braces for older markup.
-		if (visible) activeDocument.body.addClass(DRAWER_HEADER_BODY_CLASS);
-		else activeDocument.body.removeClass(DRAWER_HEADER_BODY_CLASS);
+		if (activeDocument.body.hasClass(DRAWER_HEADER_BODY_CLASS) !== visible) {
+			if (visible) activeDocument.body.addClass(DRAWER_HEADER_BODY_CLASS);
+			else activeDocument.body.removeClass(DRAWER_HEADER_BODY_CLASS);
+		}
 		this.drawerHeaderHiddenByUs = visible;
 		// The view can render before Obsidian puts it in the drawer, so the
 		// vault switcher wasn't found then; redraw once the header resolves.
