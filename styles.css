@@ -510,12 +510,22 @@ body:not(.is-mobile) .mobile-explorer-empty {
    header (vault name) is hidden; the explorer's root title replaces it.
    The header element itself carries the hide class (robust on Obsidian
    1.11+ markup where the header may not be a descendant of the ancestor
-   closest() returns); the ancestor rule is kept for older markup. */
+   closest() returns); the ancestor rule is kept for older markup. The
+   body-class rule below is the primary mechanism (1.0.40). */
+/* Primary rule (1.0.40): body class set while the explorer is the visible
+   drawer tab. Matches the header wherever Obsidian mounted it, under
+   either the pre-1.11 or the 1.11 header class. */
+body.mobile-explorer-drawer-header-hidden .workspace-drawer-header,
+body.mobile-explorer-drawer-header-hidden .workspace-drawer-active-tab-header {
+	display: none !important;
+}
+
 .is-mobile .mobile-explorer-hide-drawer-header {
 	display: none !important;
 }
 
-.is-mobile .mobile-explorer-owns-header .workspace-drawer-header {
+.is-mobile .mobile-explorer-owns-header .workspace-drawer-header,
+.is-mobile .mobile-explorer-owns-header .workspace-drawer-active-tab-header {
 	display: none;
 }
 
