@@ -308,6 +308,20 @@ export class MobileExplorerView extends ItemView {
 				this.scheduleDrawerReconcile();
 			})
 		);
+		// Periodic re-check (1.0.47, Sidebar Manager pattern:
+		// main.ts:93 `this.registerInterval(window.setInterval(() =>
+		// this.refresh(), 2000))`). Drawer open/close is a transform, so
+		// ResizeObserver never fires for it, and if apply() ran with
+		// visible=false before layout was ready every event-driven
+		// trigger could miss the moment and the state stayed wrong
+		// forever (1.0.46 device screenshot). Re-checking through the
+		// same coalesced 50ms reconcile every second self-heals within
+		// a second; registerInterval cleans up automatically on unload,
+		// and onClose still disconnects the observers and removes the
+		// body class.
+		this.registerInterval(
+			window.setInterval(() => this.scheduleDrawerReconcile(), 1000)
+		);
 		this.drawerObserver = new IntersectionObserver((entries) => {
 			this.drawerVisible = entries.some((e) => e.isIntersecting);
 			this.applyDrawerHeaderVisibility();
@@ -568,30 +582,29 @@ export class MobileExplorerView extends ItemView {
 			this.drawerInnerEl?.removeClass("mobile-explorer-owns-header");
 			this.drawerInnerEl = root;
 		}
-		// Visibility precedence (1.0.46, integrating Q's f771480 safely):
-		// - Internals name this leaf AND the shape was fully readable:
-		//   currentTab decides (true hides, false restores). This stops a
-		//   non-current tab hiding the header via a stale IntersectionObserver
-		//   box, which is the direction Q's patch fixed.
-		// - Internals name this leaf but the shape was only partly readable:
-		//   a positive true still hides (the drawer says we are current),
-		//   but a false is NOT trusted on its own — it may be a leaf-identity
-		//   or indexing mismatch — so positive DOM evidence (intersecting
-		//   view inside an open drawer) can still hide. This is the device
-		//   direction: explorer plainly showing, header must hide.
-		// - Internals do not name this leaf (null): DOM evidence decides.
-		// Before the observer has fired, a connected view inside an open
-		// drawer counts as visible so the header does not flash on open.
+		// Visibility precedence (1.0.47): positive evidence hides, its
+		// absence shows. Any one of these settles it:
+		// - the drawer internals name this leaf as the current tab;
+		// - the IntersectionObserver for this view reports it intersecting;
+		// - domShown: this view is connected, sits in an open drawer, has
+		//   client rects, and its own bounding box overlaps the viewport.
+		// The 1.0.46 veto (`currentTab === false && readable → false`) is
+		// removed entirely: on the user's device the internals reading
+		// returned false while the explorer was plainly the visible
+		// current tab (1.0.46 screenshot), so the veto froze the failure
+		// permanently. `readable` is kept for isViewInOpenDrawer(); it no
+		// longer vetoes positive DOM evidence here.
 		const currentTab = this.isCurrentDrawerTab();
-		const domVisible =
-			this.drawerVisible ||
-			(this.containerEl.isConnected && this.isViewInOpenDrawerDom());
-		const visible =
-			currentTab === true
-				? true
-				: currentTab === false && this.mobileDrawerInternals().readable
-					? false
-					: domVisible;
+		const containerRect = this.containerEl.getBoundingClientRect();
+		const domShown =
+			this.containerEl.isConnected &&
+			this.isViewInOpenDrawerDom() &&
+			this.containerEl.getClientRects().length > 0 &&
+			containerRect.right > 0 &&
+			containerRect.bottom > 0 &&
+			containerRect.left < window.innerWidth &&
+			containerRect.top < window.innerHeight;
+		const visible = currentTab === true || this.drawerVisible || domShown;
 		// Only touch classes when the state actually changes (1.0.44):
 		// Obsidian's classList.add/remove still queue a mutation even
 		// when the class is already present/absent, so unconditional
