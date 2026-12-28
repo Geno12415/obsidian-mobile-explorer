@@ -101,6 +101,12 @@ export class MobileExplorerView extends ItemView {
 	private activeDropEl: HTMLElement | null = null;
 	private dropZones = new WeakMap<HTMLElement, DropZoneOptions>();
 	private touchGhostEl: HTMLElement | null = null;
+	// Ghost size measured once at drag start, while the box sits at its
+	// final width. Re-reading offsetWidth on every touchmove is unsafe:
+	// once a transform is applied the measured width can collapse, and
+	// the clamp then pins the box against the wrong edge.
+	private touchGhostWidth = 0;
+	private touchGhostHeight = 0;
 	private touchScrollTimer: number | null = null;
 	private touchScrollSpeed = 0;
 	private showingRecents = false;
@@ -2102,6 +2108,58 @@ export class MobileExplorerView extends ItemView {
 
 	// --- Drag & drop (native on desktop, touch-driven on mobile) ---
 
+	/**
+	 * Promote the touch-drag ghost into the top layer so it paints above
+	 * Obsidian's mobile drawer in every drag (plain long-press drag and
+	 * Select-mode drag alike — both funnel through beginTouchDrag).
+	 *
+	 * Why top layer and not z-index: the ghost is appended to <body>,
+	 * and the drawer/editor form their own stacking contexts above body
+	 * children, so no z-index value (not even 2147483647) can lift a
+	 * body-level box over them — that is exactly what the 1.0.40
+	 * screenshot shows (ghost clipped under the editor layer). The
+	 * Popover API's top layer is the one context that outranks every
+	 * --layer-* drawer context (the same mechanism Obsidian's own menus
+	 * and its app dragManager rely on; cf. File Tree Alternative's
+	 * handlers.ts, which delegates to app.dragManager for the ghost).
+	 *
+	 * Why this is not the failed 1.0.38 attempt: 1.0.38 called
+	 * showPopover() but left the UA popover defaults in force
+	 * (position:fixed; inset:0; margin:auto), which center the box in
+	 * the viewport, so the translate() offsets landed far from the
+	 * finger and clipped at the edge. The ghost CSS now pins
+	 * inset:auto + margin:0 and positions via explicit left/top, so the
+	 * box anchors at the finger exactly like a plain fixed element —
+	 * top-layer placement without the popover centering. Where the
+	 * WebView lacks the Popover API the ghost simply stays a body-level
+	 * fixed box (previous behavior) instead of breaking the drag.
+	 */
+	private promoteGhostToTopLayer(ghost: HTMLElement) {
+		const g = ghost as HTMLElement & {
+			showPopover?: () => void;
+			hidePopover?: () => void;
+		};
+		try {
+			if (typeof g.showPopover === "function") {
+				ghost.setAttribute("popover", "manual");
+				g.showPopover();
+			}
+		} catch {
+			/* top layer unsupported: body-level fixed ghost still applies */
+		}
+	}
+
+	/** Remove the ghost, leaving the top layer cleanly (hide before detach). */
+	private dismissGhost(ghost: HTMLElement) {
+		const g = ghost as HTMLElement & { hidePopover?: () => void };
+		try {
+			g.hidePopover?.();
+		} catch {
+			/* already hidden/detached: remove() below still cleans up */
+		}
+		ghost.remove();
+	}
+
 	private setupDragSource(item: HTMLElement, file: TAbstractFile) {
 		// Touch platforms drag via the long-press gesture in addContextMenu; a
 		// natively draggable row would hijack the long-press there.
@@ -2141,43 +2199,92 @@ export class MobileExplorerView extends ItemView {
 	private beginTouchDrag(file: TAbstractFile) {
 		const paths = this.beginDrag(file);
 		const name = file instanceof TFile ? file.basename : file.name;
+		// Touch-drag ghost, adapted from the two proven patterns below
+		// (no code copied; the logic is the same shape):
+		// 1) File Tree Alternative (ozntel/file-tree-alternative, MIT,
+		//    src/components/FileView/handlers.ts onFileDragStart) delegates
+		//    desktop dragging to Obsidian's own app.dragManager
+		//    (dragFile/dragFiles + onDragStart) and disables native
+		//    dragging on phones (FileComponent.tsx: draggable=
+		//    {!Platform.isPhone}) — i.e. there is no proven touch ghost
+		//    to copy, and the core dragManager cannot be driven from a
+		//    touchmove stream (it needs a native DragEvent). So the
+		//    touch path stays custom, as in 1.0.37 which worked.
+		// 2) obsidian-kanban's DragOverlay (mgmeyers/obsidian-kanban,
+		//    src/dnd/components/DragOverlay.tsx) portals the dragged
+		//    element into document.body and positions it with an
+		//    explicit translate3d from the drag origin + pointer
+		//    delta — never measured live from the moving box.
+		//    SortableJS (which kanban-style DnD is modelled on)
+		//    appends its fallback ghost the same way: a clone in
+		//    document.body, position:fixed, explicit width/height,
+		//    zIndex 100000, pointerEvents none, moved by transform
+		//    deltas from the tap point (Sortable.js _appendGhost /
+		//    _onTouchMove). This ghost follows that shape: appended
+		//    to <body>, explicit width measured once at drag start,
+		//    positioned by explicit left/top (no transform, so
+		//    nothing re-anchors it under RTL or a transformed
+		//    ancestor), z-index maxed, pointer-events none.
+		// Top-layer promotion is applied at the end of this method via
+		// promoteGhostToTopLayer (popover + inset:auto/margin:0 CSS pin);
+		// 1.0.38 failed only because the popover UA centering was left in.
 		this.touchGhostEl = activeDocument.body.createDiv({
 			cls: "mobile-explorer-drag-ghost",
 			text: paths.length > 1 ? `${paths.length} items` : name,
 		});
-		// Body-level z-index alone loses to Obsidian's fixed --layer-* drawer
-		// layers on mobile (the drawer/editor form their own stacking
-		// contexts above body children). Pin the ghost into the top layer
-		// context Obsidian respects: inline max z-index + the layer variable
-		// + promotion to the top layer where supported. pointer-events stay
-		// none (CSS) so elementFromPoint still resolves drop zones beneath.
+		// Explicit width up front (SortableJS-style): measure the
+		// natural width once, then pin it. After this the box can
+		// never shrink mid-drag, so the clamp in updateTouchDrag
+		// always works with the true rendered width — the 1.0.40
+		// screenshot shows the text clipped inside a too-narrow box
+		// pinned to the right edge, i.e. the live offsetWidth read
+		// during the move was far smaller than the final box.
+		const vw =
+			activeDocument.documentElement.clientWidth ||
+			window.innerWidth;
+		const naturalWidth = this.touchGhostEl.offsetWidth;
+		const width = Math.max(
+			1,
+			Math.min(naturalWidth || vw * 0.7, vw * 0.7)
+		);
 		this.touchGhostEl.setCssStyles({
+			width: `${width}px`,
+			left: "0px",
+			top: "0px",
+			transform: "none",
 			zIndex: "2147483647",
-			// @ts-expect-error --layer-dragged-item is an Obsidian theme var
-			"--layer-dragged-item": "2147483647",
 		});
-		// No popover/top-layer promotion: in the Android WebView the
-		// promoted ghost loses its position:fixed containing block, so
-		// the translate() offsets land relative to the popover's
-		// default anchoring instead of the viewport — the ghost ended
-		// up far from the finger and clipped at the edge. The inline
-		// max z-index above (plus the CSS rule) keeps the plain
-		// body-level ghost on top, as it was before.
+		this.touchGhostWidth = width;
+		this.touchGhostHeight = this.touchGhostEl.offsetHeight || 36;
+		// Above the mobile sidebar drawer: promote into the top layer.
+		this.promoteGhostToTopLayer(this.touchGhostEl);
 	}
 
 	private updateTouchDrag(x: number, y: number) {
 		const ghost = this.touchGhostEl;
 		if (ghost) {
-			// Position from the finger with the same lift as the
-			// original single-translate form: the ghost's bottom edge
-			// sits a fixed gap above the finger. Horizontal clamping
-			// keeps the box on-screen near the edges; touch
-			// coordinates are viewport-absolute, so this is identical
-			// in LTR and RTL. The ghost is position:fixed at 0,0, so
-			// its offset size is its rendered size.
-			const vw = window.innerWidth || activeDocument.documentElement.clientWidth;
-			const gw = ghost.offsetWidth || Math.round(vw * 0.7);
-			const gh = ghost.offsetHeight || 36;
+			// Position by explicit left/top from the finger, using the
+			// width/height measured once in beginTouchDrag. No
+			// transform: a transformed fixed box re-anchors against
+			// transformed ancestors (the mobile drawer slides with a
+			// transform) and RTL can flip translate anchoring — both
+			// are ways the ghost ended up clipped at the far edge.
+			// One viewport source for both axes: the visual viewport
+			// (what touch clientX/clientY are measured against),
+			// falling back to the layout viewport. Bottom edge sits
+			// a fixed gap above the finger, as in the working
+			// 1.0.37 form.
+			const visual = activeDocument.defaultView?.visualViewport;
+			const vw =
+				visual?.width ||
+				activeDocument.documentElement.clientWidth ||
+				window.innerWidth;
+			const vh =
+				visual?.height ||
+				activeDocument.documentElement.clientHeight ||
+				window.innerHeight;
+			const gw = this.touchGhostWidth || ghost.offsetWidth;
+			const gh = this.touchGhostHeight || ghost.offsetHeight || 36;
 			const margin = 8;
 			// Center-x follows the finger, clamped inside the viewport.
 			let left = x - gw / 2;
@@ -2185,9 +2292,14 @@ export class MobileExplorerView extends ItemView {
 			// Bottom edge a fixed gap above the finger (the finger
 			// never hides the ghost, and the gap does not grow with
 			// the ghost's height).
-			const top = Math.max(margin, y - gh - 16);
+			let top = y - gh - 16;
+			top = Math.max(
+				margin,
+				Math.min(top, Math.max(margin, vh - gh - margin))
+			);
 			ghost.setCssStyles({
-				transform: `translate(${left}px, ${top}px)`,
+				left: `${left}px`,
+				top: `${top}px`,
 			});
 		}
 
@@ -2231,6 +2343,8 @@ export class MobileExplorerView extends ItemView {
 		this.clearTouchScroll();
 		this.touchGhostEl?.remove();
 		this.touchGhostEl = null;
+		this.touchGhostWidth = 0;
+		this.touchGhostHeight = 0;
 		this.endDrag();
 	}
 

@@ -213,22 +213,28 @@ body.is-mobile .mobile-explorer-item {
 /* Drag & drop */
 .mobile-explorer-drag-ghost {
 	position: fixed;
-	top: 0;
-	left: 0;
+	/* Popover UA defaults are inset:0 + margin:auto (viewport-centered).
+	   Pin inset:auto + margin:0 so the promoted (top-layer) ghost anchors
+	   at the explicit left/top JS sets from the finger, instead of being
+	   centered — that centering is what put the 1.0.38 ghost far from the
+	   finger, clipped at the edge. Harmless for the plain fixed fallback. */
+	inset: auto;
+	margin: 0;
 	right: auto;
-	/* Above the mobile sidebar drawer, which sits higher than
-	   --layer-dragged-item and was covering the ghost. Body-level
-	   z-index alone loses to Obsidian's fixed layer stacking contexts,
-	   so the ghost also carries an inline max z-index from JS.
-	   No popover/top-layer promotion: in the Android WebView the
-	   promoted ghost loses its fixed containing block and the
-	   translate() offsets land far from the finger. left/right are
-	   pinned explicitly so an RTL document direction cannot anchor
-	   the fixed box from the right edge instead. Keep
-	   pointer-events none so elementFromPoint still resolves the
-	   drop zone under the finger. */
+	/* Body-level fixed box (appended to <body> by JS, like
+	   SortableJS's fallback ghost and kanban's DragOverlay portal):
+	   max z-index so it paints over the drawer/editor layers
+	   (--layer-dragged-item is 80, --layer-sidedock 10; the mobile
+	   drawer stack sits below that range, and 1.0.37's identical
+	   stacking already painted correctly). JS pins an explicit
+	   width and moves the box with left/top — never transform — so
+	   RTL direction and transformed ancestors cannot re-anchor it.
+	   No popover/top-layer promotion anywhere (1.0.38 broke fixed
+	   positioning that way). pointer-events:none keeps
+	   elementFromPoint resolving the drop zone under the finger. */
 	z-index: 2147483647;
 	max-width: 70vw;
+	box-sizing: border-box;
 	padding: 8px 14px;
 	border-radius: 10px;
 	background: var(--interactive-accent);
@@ -239,7 +245,6 @@ body.is-mobile .mobile-explorer-item {
 	text-overflow: ellipsis;
 	box-shadow: var(--shadow-s);
 	pointer-events: none;
-	will-change: transform;
 }
 
 .mobile-explorer-item.is-dragging {
