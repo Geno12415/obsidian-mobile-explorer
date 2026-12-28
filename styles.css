@@ -476,3 +476,19 @@ body:not(.is-mobile) .mobile-explorer-empty {
 	padding: 24px 10px;
 	font-size: 12px;
 }
+
+/* Long-press: the row lifts before it is dragged or its menu opens. */
+.mobile-explorer-item.is-lifted {
+	transform: scale(0.98);
+	background-color: var(--background-modifier-hover);
+	transition: transform 120ms ease, background-color 120ms ease;
+}
+
+/* Touch selection mode header. */
+.mobile-explorer-selection-done {
+	color: var(--interactive-accent);
+	font-weight: 600;
+	padding: 4px 12px 4px 0;
+	cursor: pointer;
+	flex-shrink: 0;
+}

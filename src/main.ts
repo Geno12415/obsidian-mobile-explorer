@@ -18,12 +18,29 @@ interface Shortcut {
 	icon: string;
 }
 
+export type SortOrder =
+	| "alphabetical"
+	| "alphabeticalReverse"
+	| "byModifiedTime"
+	| "byModifiedTimeReverse"
+	| "byCreatedTime"
+	| "byCreatedTimeReverse";
+
 interface MobileExplorerSettings {
 	shortcuts: Shortcut[];
+	// Same choices as the core File explorer's "Change sort order" menu.
+	// "alphabetical" is the original behaviour (folders first, A to Z).
+	sortOrder: SortOrder;
+	// Follow the active note into its folder, like the core File
+	// explorer's "Auto-reveal active file". Off by default so nothing
+	// changes for existing users.
+	autoReveal: boolean;
 }
 
 const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	shortcuts: [],
+	sortOrder: "alphabetical",
+	autoReveal: false,
 };
 
 // The home folder is stored per device (in localStorage, not data.json) so
@@ -78,6 +95,19 @@ export default class MobileExplorerPlugin extends Plugin {
 			name: "Open",
 			callback: () => this.activateView(),
 		});
+
+		this.addCommand({
+			id: "toggle-auto-reveal",
+			name: "Toggle auto-reveal active file",
+			callback: () => void this.setAutoReveal(!this.settings.autoReveal),
+		});
+
+		this.registerEvent(
+			this.app.workspace.on("file-open", (file) => {
+				if (!this.settings.autoReveal || !file) return;
+				for (const view of this.getViews()) view.autoRevealFile(file);
+			})
+		);
 
 		this.addCommand({
 			id: "reveal-active-file",
@@ -198,6 +228,21 @@ export default class MobileExplorerPlugin extends Plugin {
 		this.refreshViews();
 	}
 
+	async setSortOrder(order: SortOrder) {
+		this.settings.sortOrder = order;
+		await this.saveData(this.settings);
+		for (const view of this.getViews()) view.onSortChanged();
+	}
+
+	async setAutoReveal(on: boolean) {
+		this.settings.autoReveal = on;
+		await this.saveData(this.settings);
+		if (on) {
+			const file = this.app.workspace.getActiveFile();
+			if (file) for (const view of this.getViews()) view.autoRevealFile(file);
+		}
+	}
+
 	private printNoteSafely(file: TFile) {
 		printNote(this.app, file).catch((error: unknown) => {
 			console.error("Mobile Explorer: printing failed", error);
@@ -285,6 +330,17 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 				);
 				dropdown.onChange((value) => this.plugin.setHomeFolderPath(value));
 			});
+
+		new Setting(containerEl)
+			.setName("Auto-reveal active file")
+			.setDesc(
+				"When you open a note, jump to its folder and highlight it, like the core file explorer."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.autoReveal)
+					.onChange((value) => void this.plugin.setAutoReveal(value))
+			);
 
 		new Setting(containerEl)
 			.setName("Shortcut buttons")

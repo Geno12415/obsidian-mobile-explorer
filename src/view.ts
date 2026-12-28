@@ -1,4 +1,5 @@
 import {
+	FuzzySuggestModal,
 	ItemView,
 	Menu,
 	Notice,
@@ -11,6 +12,37 @@ import {
 	setTooltip,
 } from "obsidian";
 import type MobileExplorerPlugin from "./main";
+import type { SortOrder } from "./main";
+
+const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
+	{ order: "alphabetical", label: "File name (A to Z)" },
+	{ order: "alphabeticalReverse", label: "File name (Z to A)" },
+	{ order: "byModifiedTime", label: "Modified time (new to old)" },
+	{ order: "byModifiedTimeReverse", label: "Modified time (old to new)" },
+	{ order: "byCreatedTime", label: "Created time (new to old)" },
+	{ order: "byCreatedTimeReverse", label: "Created time (old to new)" },
+];
+
+/** Pick a destination folder by name, like the core "Move file to..." dialog. */
+class FolderSuggestModal extends FuzzySuggestModal<TFolder> {
+	constructor(
+		app: import("obsidian").App,
+		private folders: TFolder[],
+		private onPick: (folder: TFolder) => void
+	) {
+		super(app);
+		this.setPlaceholder("Type a folder");
+	}
+	getItems(): TFolder[] {
+		return this.folders;
+	}
+	getItemText(folder: TFolder): string {
+		return folder.isRoot() ? "/" : folder.path;
+	}
+	onChooseItem(folder: TFolder): void {
+		this.onPick(folder);
+	}
+}
 
 export const VIEW_TYPE = "mobile-explorer";
 
@@ -61,6 +93,11 @@ export class MobileExplorerView extends ItemView {
 	private showingRecents = false;
 	private navBackStack: string[] = [];
 	private navForwardStack: string[] = [];
+	// Touch selection mode: entered from "Select" in the long-press menu.
+	// While on, a tap toggles a row instead of opening it. Desktop keeps
+	// its Ctrl/Cmd-click selection and never enters this mode.
+	private selectionMode = false;
+	private lastTouchAt = 0;
 
 	constructor(leaf: WorkspaceLeaf, plugin: MobileExplorerPlugin) {
 		super(leaf);
@@ -159,6 +196,41 @@ export class MobileExplorerView extends ItemView {
 
 	onSettingsChanged() {
 		this.renderHeader();
+	}
+
+	onSortChanged() {
+		this.renderHeader();
+		this.debouncedRefresh();
+	}
+
+	/**
+	 * Auto-reveal: follow a note opened anywhere into its folder and
+	 * highlight it. Skipped while the user is busy in the explorer
+	 * (renaming, selecting, dragging, animating) or browsing Recents.
+	 */
+	autoRevealFile(file: TFile) {
+		if (!file.parent) return;
+		if (
+			this.isAnimating ||
+			this.isRenaming() ||
+			this.selectionMode ||
+			this.draggedPaths.length > 0 ||
+			this.showingRecents
+		) {
+			return;
+		}
+		if (file.parent.path === this.currentFolder.path) {
+			const el = this.itemEls.get(file.path);
+			if (el) this.highlightItem(el);
+			return;
+		}
+		this.setFolder(file.parent, file.path);
+	}
+
+	private highlightItem(el: HTMLElement) {
+		el.addClass("is-highlighted");
+		el.scrollIntoView({ block: "center" });
+		window.setTimeout(() => el.removeClass("is-highlighted"), 1000);
 	}
 
 	/**
@@ -289,6 +361,7 @@ export class MobileExplorerView extends ItemView {
 		}
 		this.showingRecents = false;
 		this.selectedPaths.clear();
+		this.selectionMode = false;
 		this.currentFolder = folder;
 		this.renderHeader();
 		this.renderList(restorePath);
@@ -401,6 +474,7 @@ export class MobileExplorerView extends ItemView {
 		const cameFrom = this.showingRecents ? undefined : this.currentFolder.path;
 		this.animateTransition(direction, () => {
 			this.selectedPaths.clear();
+			this.selectionMode = false;
 			if (target === "recents") {
 				this.showingRecents = true;
 			} else {
@@ -583,6 +657,10 @@ export class MobileExplorerView extends ItemView {
 
 	private renderHeader() {
 		this.headerEl.empty();
+		if (this.selectionMode) {
+			this.renderSelectionBar();
+			return;
+		}
 		// Leaving Recents returns to the folder it was opened from.
 		const backTarget = this.showingRecents
 			? this.currentFolder
@@ -613,6 +691,15 @@ export class MobileExplorerView extends ItemView {
 
 		const actions = titleRow.createDiv("mobile-explorer-actions");
 
+		if (!this.showingRecents) {
+			const sortBtn = actions.createDiv("mobile-explorer-action-btn");
+			setIcon(sortBtn, "arrow-up-narrow-wide");
+			if (this.isDesktop) {
+				setTooltip(sortBtn, "Change sort order", { placement: "bottom" });
+			}
+			sortBtn.addEventListener("click", (e) => this.showSortMenu(e));
+		}
+
 		const newFolderBtn = actions.createDiv("mobile-explorer-action-btn");
 		setIcon(newFolderBtn, "folder-plus");
 		newFolderBtn.addEventListener("click", () =>
@@ -641,6 +728,105 @@ export class MobileExplorerView extends ItemView {
 				subtitle.textContent = parts.join(", ");
 			}
 		}
+	}
+
+	private showSortMenu(e: MouseEvent) {
+		const menu = new Menu();
+		const current = this.plugin.settings.sortOrder;
+		SORT_OPTIONS.forEach(({ order, label }, i) => {
+			if (i > 0 && i % 2 === 0) menu.addSeparator();
+			menu.addItem((item) =>
+				item
+					.setTitle(label)
+					.setChecked(order === current)
+					.onClick(() => void this.plugin.setSortOrder(order))
+			);
+		});
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle("Auto-reveal active file")
+				.setIcon("lucide-gallery-vertical")
+				.setChecked(this.plugin.settings.autoReveal)
+				.onClick(
+					() => void this.plugin.setAutoReveal(!this.plugin.settings.autoReveal)
+				)
+		);
+		menu.showAtMouseEvent(e);
+	}
+
+	// --- Touch selection mode ---
+
+	private enterSelectionMode(file: TAbstractFile) {
+		this.selectionMode = true;
+		this.selectedPaths.clear();
+		for (const el of this.itemEls.values()) el.removeClass("is-selected");
+		this.toggleSelection(file);
+	}
+
+	private exitSelectionMode() {
+		this.selectionMode = false;
+		this.clearSelection();
+		this.renderHeader();
+	}
+
+	private renderSelectionBar() {
+		const count = this.selectedPaths.size;
+		const titleRow = this.headerEl.createDiv("mobile-explorer-title-row");
+		const done = titleRow.createDiv({
+			cls: "mobile-explorer-selection-done",
+			text: "Done",
+		});
+		done.addEventListener("click", () => this.exitSelectionMode());
+		titleRow.createDiv({
+			cls: "mobile-explorer-title",
+			text: `${count} selected`,
+		});
+		const actions = titleRow.createDiv("mobile-explorer-actions");
+		const moveBtn = actions.createDiv("mobile-explorer-action-btn");
+		setIcon(moveBtn, "folder-input");
+		moveBtn.addEventListener("click", () => {
+			if (this.selectedPaths.size === 0) return;
+			this.promptMove(this.getSelectedItems());
+		});
+		const deleteBtn = actions.createDiv("mobile-explorer-action-btn");
+		setIcon(deleteBtn, "trash-2");
+		deleteBtn.addEventListener("click", () => {
+			if (this.selectedPaths.size === 0) return;
+			const items = this.getSelectedItems();
+			void (async () => {
+				for (const f of items) await this.app.fileManager.trashFile(f);
+				this.exitSelectionMode();
+			})();
+		});
+		const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
+		subtitle.textContent = "Tap items to select them";
+	}
+
+	/** Ask for a destination folder, then move `items` into it. */
+	private promptMove(items: TAbstractFile[]) {
+		const all: TFolder[] = [];
+		const collect = (folder: TFolder) => {
+			all.push(folder);
+			for (const c of folder.children) if (c instanceof TFolder) collect(c);
+		};
+		collect(this.app.vault.getRoot());
+		const folders = all.filter((target) =>
+			items.every(
+				(f) =>
+					f.parent?.path !== target.path &&
+					!(f instanceof TFolder && isPathAtOrUnder(target.path, f.path))
+			)
+		);
+		new FolderSuggestModal(this.app, folders, (target) => {
+			void (async () => {
+				await this.moveItemsToFolder(
+					items.map((f) => f.path),
+					target
+				);
+				if (this.selectionMode) this.exitSelectionMode();
+			})();
+		}).open();
 	}
 
 	private renderShortcutButtons(container: HTMLElement) {
@@ -905,11 +1091,7 @@ export class MobileExplorerView extends ItemView {
 			}
 		}
 
-		if (restoreEl) {
-			restoreEl.addClass("is-highlighted");
-			restoreEl.scrollIntoView({ block: "center" });
-			window.setTimeout(() => restoreEl?.removeClass("is-highlighted"), 1000);
-		}
+		if (restoreEl) this.highlightItem(restoreEl);
 	}
 
 	private renderFolderItem(container: HTMLElement, folder: TFolder): HTMLElement {
@@ -934,7 +1116,10 @@ export class MobileExplorerView extends ItemView {
 				this.longPressTriggered = false;
 				return;
 			}
-			if (this.isDesktop && (e.metaKey || e.ctrlKey)) {
+			if (
+				this.selectionMode ||
+				(this.isDesktop && (e.metaKey || e.ctrlKey))
+			) {
 				this.toggleSelection(folder);
 				return;
 			}
@@ -990,7 +1175,10 @@ export class MobileExplorerView extends ItemView {
 				this.longPressTriggered = false;
 				return;
 			}
-			if (this.isDesktop && (e.metaKey || e.ctrlKey)) {
+			if (
+				this.selectionMode ||
+				(this.isDesktop && (e.metaKey || e.ctrlKey))
+			) {
 				this.toggleSelection(file);
 				return;
 			}
@@ -1004,9 +1192,12 @@ export class MobileExplorerView extends ItemView {
 
 	// --- Context menu: right-click (desktop) and long-press (touch) ---
 
-	// On touch devices a long-press opens the menu; if the finger then moves
-	// without lifting, the menu is dismissed and the row is dragged instead
-	// (when `canDrag` is set).
+	// On touch devices a long-press lifts the row (with a short vibration).
+	// If the finger then moves, the row is dragged (when `canDrag` is set);
+	// if it lifts without moving, the menu opens. The menu is opened only
+	// after the finger is up: an Obsidian menu shown mid-gesture takes over
+	// the touch on Android (and the WebView's own long-press "contextmenu"
+	// cancels it), which used to leave the menu on screen and kill the drag.
 	private addContextMenu(el: HTMLElement, file: TAbstractFile, canDrag = false) {
 		const open = (x: number, y: number): Menu | null => {
 			// A long-press can also raise a native "contextmenu" event (Android);
@@ -1018,10 +1209,14 @@ export class MobileExplorerView extends ItemView {
 			// If the item is part of an active multi-selection, act on the whole
 			// group. Opening the menu on anything else clears the selection.
 			if (
-				this.selectedPaths.size > 1 &&
+				(this.selectedPaths.size > 1 || this.selectionMode) &&
 				this.selectedPaths.has(file.path)
 			) {
 				return this.showSelectionMenu(x, y);
+			}
+			if (this.selectionMode) {
+				this.selectionMode = false;
+				this.renderHeader();
 			}
 			if (this.selectedPaths.size > 0) this.clearSelection();
 			return this.showContextMenu(x, y, file);
@@ -1029,6 +1224,10 @@ export class MobileExplorerView extends ItemView {
 
 		el.addEventListener("contextmenu", (e) => {
 			e.preventDefault();
+			// A touch long-press is handled by the touch listeners below (menu
+			// on lift, drag on move). Android also raises "contextmenu" for it;
+			// ignore that one so it can't open a menu under the finger.
+			if (Date.now() - this.lastTouchAt < 1500) return;
 			open(e.clientX, e.clientY);
 		});
 
@@ -1036,7 +1235,6 @@ export class MobileExplorerView extends ItemView {
 		// touch events.
 		let state: "idle" | "pending" | "pressed" | "dragging" = "idle";
 		let timer: number | null = null;
-		let menu: Menu | null = null;
 		let startX = 0;
 		let startY = 0;
 		const clearTimer = () => {
@@ -1055,8 +1253,8 @@ export class MobileExplorerView extends ItemView {
 				clearTimer();
 				if (state === "dragging") this.endTouchDrag(false);
 				state = "idle";
-				menu = null;
 				this.longPressTriggered = false;
+				this.lastTouchAt = Date.now();
 				if (e.touches.length !== 1) return;
 				const touch = e.touches[0];
 				if (!touch) return;
@@ -1072,7 +1270,8 @@ export class MobileExplorerView extends ItemView {
 					state = "pressed";
 					// Swallow the click that follows when the finger lifts.
 					this.longPressTriggered = true;
-					menu = open(startX, startY);
+					el.addClass("is-lifted");
+					navigator.vibrate?.(15);
 				}, 500);
 			},
 			{ passive: true }
@@ -1080,6 +1279,7 @@ export class MobileExplorerView extends ItemView {
 		el.addEventListener(
 			"touchmove",
 			(e) => {
+				this.lastTouchAt = Date.now();
 				const touch = e.touches[0];
 				if (!touch) return;
 				if (state === "pending") {
@@ -1098,8 +1298,7 @@ export class MobileExplorerView extends ItemView {
 				e.stopPropagation();
 				if (state === "pressed") {
 					if (!canDrag || !movedFar(touch)) return;
-					menu?.hide();
-					menu = null;
+					el.removeClass("is-lifted");
 					state = "dragging";
 					this.beginTouchDrag(file);
 				}
@@ -1109,9 +1308,15 @@ export class MobileExplorerView extends ItemView {
 		);
 		const finish = (drop: boolean) => (e: TouchEvent) => {
 			clearTimer();
+			this.lastTouchAt = Date.now();
+			el.removeClass("is-lifted");
 			if (state === "dragging") {
 				e.stopPropagation();
 				this.endTouchDrag(drop);
+			} else if (state === "pressed" && drop) {
+				// Held and lifted without moving: now show the menu.
+				if (e.cancelable) e.preventDefault();
+				open(startX, startY);
 			}
 			state = "idle";
 		};
@@ -1123,6 +1328,12 @@ export class MobileExplorerView extends ItemView {
 		const items = this.getSelectedItems();
 		const files = items.filter((f) => f instanceof TFile);
 		const menu = new Menu();
+		menu.addItem((item) =>
+			item
+				.setTitle(`Move ${items.length} item${items.length !== 1 ? "s" : ""} to...`)
+				.setIcon("lucide-folder-input")
+				.onClick(() => this.promptMove(items))
+		);
 		if (files.length > 0) {
 			menu.addItem((item) =>
 				item
@@ -1145,6 +1356,142 @@ export class MobileExplorerView extends ItemView {
 		);
 		menu.showAtPosition({ x, y });
 		return menu;
+	}
+
+	/** Lower-cased titles of the items already in `menu` (best effort). */
+	private menuTitles(menu: Menu): Set<string> {
+		const titles = new Set<string>();
+		const items = (menu as unknown as { items?: unknown[] }).items;
+		if (!Array.isArray(items)) return titles;
+		for (const it of items) {
+			const el = (it as { titleEl?: HTMLElement }).titleEl;
+			const text = el?.textContent?.trim().toLowerCase();
+			if (text) titles.add(text);
+		}
+		return titles;
+	}
+
+	private internalPlugin(id: string): unknown {
+		const ip = (
+			this.app as unknown as {
+				internalPlugins?: { getEnabledPluginById?: (id: string) => unknown };
+			}
+		).internalPlugins;
+		return ip?.getEnabledPluginById?.(id) ?? null;
+	}
+
+	private addFolderMenuItems(
+		menu: Menu,
+		folder: TFolder,
+		has: (...names: string[]) => boolean
+	) {
+		if (this.internalPlugin("canvas") && !has("New canvas")) {
+			menu.addItem((item) =>
+				item
+					.setTitle("New canvas")
+					.setIcon("lucide-layout-dashboard")
+					.setSection("action")
+					.onClick(() => void this.createInFolder(folder, "Untitled", "canvas",
+						'{"nodes":[],"edges":[]}'))
+			);
+		}
+		if (this.internalPlugin("bases") && !has("New base")) {
+			menu.addItem((item) =>
+				item
+					.setTitle("New base")
+					.setIcon("lucide-table")
+					.setSection("action")
+					.onClick(() => void this.createInFolder(folder, "Untitled", "base", ""))
+			);
+		}
+		if (folder.isRoot()) return;
+		if (!has("Duplicate")) {
+			menu.addItem((item) =>
+				item
+					.setTitle("Duplicate")
+					.setIcon("lucide-copy")
+					.setSection("action")
+					.onClick(() => void this.duplicateFolder(folder))
+			);
+		}
+		if (!has("Move folder to...", "Move file to...")) {
+			menu.addItem((item) =>
+				item
+					.setTitle("Move folder to...")
+					.setIcon("lucide-folder-tree")
+					.setSection("action")
+					.onClick(() => this.promptMove([folder]))
+			);
+		}
+		const search = this.internalPlugin("global-search") as {
+			openGlobalSearch?: (q: string) => void;
+		} | null;
+		if (search?.openGlobalSearch && !has("Search in folder")) {
+			menu.addItem((item) =>
+				item
+					.setTitle("Search in folder")
+					.setIcon("lucide-search")
+					.setSection("action")
+					.onClick(() => search.openGlobalSearch?.(`path:"${folder.path}/"`))
+			);
+		}
+		if (!has("Copy path")) {
+			menu.addItem((item) =>
+				item
+					.setTitle("Copy path")
+					.setIcon("lucide-clipboard")
+					.setSection("info")
+					.onClick(() => {
+						void navigator.clipboard.writeText(folder.path).then(
+							() => new Notice("Path copied"),
+							() => new Notice("Could not copy the path")
+						);
+					})
+			);
+		}
+	}
+
+	private async createInFolder(
+		folder: TFolder,
+		baseName: string,
+		ext: string,
+		content: string
+	) {
+		const prefix = folder.isRoot() ? "" : folder.path + "/";
+		let path = `${prefix}${baseName}.${ext}`;
+		let n = 0;
+		while (this.app.vault.getAbstractFileByPath(path)) {
+			n++;
+			path = `${prefix}${baseName} ${n}.${ext}`;
+		}
+		const created = await this.app.vault.create(path, content);
+		void this.app.workspace.getLeaf(false).openFile(created);
+	}
+
+	/** Copy a folder and everything in it next to the original. */
+	private async duplicateFolder(folder: TFolder) {
+		const parent = folder.parent ?? this.app.vault.getRoot();
+		const prefix = parent.isRoot() ? "" : parent.path + "/";
+		let target = `${prefix}${folder.name} copy`;
+		let n = 1;
+		while (this.app.vault.getAbstractFileByPath(target)) {
+			n++;
+			target = `${prefix}${folder.name} copy ${n}`;
+		}
+		const copyInto = async (src: TFolder, dest: string) => {
+			await this.app.vault.createFolder(dest);
+			for (const child of src.children) {
+				const childDest = `${dest}/${child.name}`;
+				if (child instanceof TFolder) await copyInto(child, childDest);
+				else if (child instanceof TFile)
+					await this.app.vault.copy(child, childDest);
+			}
+		};
+		try {
+			await copyInto(folder, target);
+		} catch {
+			new Notice(`Could not duplicate "${folder.name}"`);
+		}
 	}
 
 	private showContextMenu(x: number, y: number, file: TAbstractFile): Menu {
@@ -1226,21 +1573,46 @@ export class MobileExplorerView extends ItemView {
 					this.startInlineRename(file);
 				})
 		);
-		menu.addItem((item) => {
-			item
-				.setTitle("Delete")
-				.setIcon("lucide-trash-2")
-				.setSection("danger")
-				.setWarning(true)
-				.onClick(() => {
-					void this.app.fileManager.promptForDeletion(file);
-				});
-		});
-
 		// Now let other plugins contribute their items (Copy path,
 		// Open in default app, Reveal in Finder, Move file to...,
 		// Bookmark, etc.)
 		this.app.workspace.trigger("file-menu", menu, file, "file-explorer-context-menu");
+
+		// Delete goes in after the event, and only when nothing else added
+		// one: on mobile Obsidian's own "Delete file" arrives through the
+		// event, and adding ours too showed Delete twice.
+		const taken = this.menuTitles(menu);
+		const has = (...names: string[]) =>
+			names.some((n) => taken.has(n.toLowerCase()));
+		if (!has("Delete", "Delete file", "Delete folder")) {
+			menu.addItem((item) => {
+				item
+					.setTitle("Delete")
+					.setIcon("lucide-trash-2")
+					.setSection("danger")
+					.setWarning(true)
+					.onClick(() => {
+						void this.app.fileManager.promptForDeletion(file);
+					});
+			});
+		}
+
+		// Folder items the core File explorer has, added only when Obsidian
+		// or another plugin didn't already put them in the menu.
+		if (file instanceof TFolder) this.addFolderMenuItems(menu, file, has);
+
+		// Touch has no Ctrl/Cmd, so offer selection from the menu.
+		if (!this.isDesktop && !this.selectionMode) {
+			menu.addItem((item) =>
+				item
+					.setTitle("Select")
+					.setIcon("lucide-check-circle")
+					.setSection("selection")
+					.onClick(() => {
+						this.enterSelectionMode(file);
+					})
+			);
+		}
 
 		menu.showAtPosition({ x, y });
 		return menu;
@@ -1368,6 +1740,7 @@ export class MobileExplorerView extends ItemView {
 			this.selectedPaths.add(file.path);
 			this.itemEls.get(file.path)?.addClass("is-selected");
 		}
+		if (this.selectionMode) this.renderHeader();
 	}
 
 	private clearSelection() {
@@ -1635,12 +2008,30 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	private getSortedChildren(folder: TFolder): TAbstractFile[] {
+		const order = this.plugin.settings.sortOrder ?? "alphabetical";
+		const byName = (a: TAbstractFile, b: TAbstractFile) =>
+			a.name.localeCompare(b.name);
 		return [...folder.children].sort((a, b) => {
 			const aIsFolder = a instanceof TFolder;
 			const bIsFolder = b instanceof TFolder;
 			if (aIsFolder && !bIsFolder) return -1;
 			if (!aIsFolder && bIsFolder) return 1;
-			return a.name.localeCompare(b.name);
+			// Folders have no times of their own, so like the core File
+			// explorer they stay sorted by name (reversed for Z to A).
+			if (order === "alphabeticalReverse") return byName(b, a);
+			if (!(a instanceof TFile) || !(b instanceof TFile)) return byName(a, b);
+			switch (order) {
+				case "byModifiedTime":
+					return b.stat.mtime - a.stat.mtime || byName(a, b);
+				case "byModifiedTimeReverse":
+					return a.stat.mtime - b.stat.mtime || byName(a, b);
+				case "byCreatedTime":
+					return b.stat.ctime - a.stat.ctime || byName(a, b);
+				case "byCreatedTimeReverse":
+					return a.stat.ctime - b.stat.ctime || byName(a, b);
+				default:
+					return byName(a, b);
+			}
 		});
 	}
 }
