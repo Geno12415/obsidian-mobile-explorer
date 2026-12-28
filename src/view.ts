@@ -97,6 +97,8 @@ export class MobileExplorerView extends ItemView {
 	// While on, a tap toggles a row instead of opening it. Desktop keeps
 	// its Ctrl/Cmd-click selection and never enters this mode.
 	private selectionMode = false;
+	private drawerObserver: IntersectionObserver | null = null;
+	private drawerInnerEl: HTMLElement | null = null;
 	private lastTouchAt = 0;
 
 	constructor(leaf: WorkspaceLeaf, plugin: MobileExplorerPlugin) {
@@ -167,6 +169,7 @@ export class MobileExplorerView extends ItemView {
 		});
 
 		this.registerVaultEvents();
+		this.setupDrawerHeader();
 		this.setupSwipeBack();
 		this.setupMouseNav();
 
@@ -184,8 +187,47 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	async onClose() {
+		this.drawerObserver?.disconnect();
+		this.drawerInnerEl?.removeClass("mobile-explorer-owns-header");
 		this.cancelPendingRefresh();
 		if (this.touchGhostEl) this.endTouchDrag(false);
+	}
+
+	// --- Mobile drawer header ---
+
+	/**
+	 * On mobile, Obsidian's drawer has its own header with the vault name,
+	 * which repeated our root title in a different style. While this view
+	 * is the visible sidebar tab, hide that header (CSS keyed off a class
+	 * on the drawer) and let our root title open the vault switcher.
+	 */
+	private setupDrawerHeader() {
+		if (this.isDesktop || typeof IntersectionObserver === "undefined") return;
+		this.drawerObserver = new IntersectionObserver((entries) => {
+			const visible = entries.some((e) => e.isIntersecting);
+			const inner = this.containerEl.closest<HTMLElement>(
+				".workspace-drawer-inner"
+			);
+			if (inner !== this.drawerInnerEl) {
+				this.drawerInnerEl?.removeClass("mobile-explorer-owns-header");
+				this.drawerInnerEl = inner;
+			}
+			if (!inner) return;
+			if (visible) inner.addClass("mobile-explorer-owns-header");
+			else inner.removeClass("mobile-explorer-owns-header");
+		});
+		this.drawerObserver.observe(this.containerEl);
+	}
+
+	/** Obsidian's own vault-name element in the mobile drawer header. */
+	private vaultSwitcherEl(): HTMLElement | null {
+		const inner =
+			this.drawerInnerEl ??
+			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner");
+		return (
+			inner?.querySelector<HTMLElement>(".workspace-drawer-header-name") ??
+			null
+		);
 	}
 
 	revealFile(file: TFile) {
@@ -684,6 +726,17 @@ export class MobileExplorerView extends ItemView {
 			title.textContent = "Recents";
 		} else {
 			title.textContent = this.locationName(this.currentFolder);
+			// At the vault root on mobile the title stands in for Obsidian's
+			// hidden vault name: tapping it opens the vault switcher.
+			if (!this.isDesktop && this.currentFolder.isRoot()) {
+				const switcher = this.vaultSwitcherEl();
+				if (switcher) {
+					title.addClass("is-vault-switcher");
+					const chevron = title.createSpan("mobile-explorer-title-chevron");
+					setIcon(chevron, "chevrons-up-down");
+					title.addEventListener("click", () => switcher.click());
+				}
+			}
 		}
 
 		const shortcuts = titleRow.createDiv("mobile-explorer-shortcuts");

@@ -494,3 +494,26 @@ body:not(.is-mobile) .mobile-explorer-empty {
 	cursor: pointer;
 	flex-shrink: 0;
 }
+
+/* Mobile: while the explorer is the visible sidebar tab, Obsidian's drawer
+   header (vault name) is hidden; the explorer's root title replaces it. */
+.is-mobile .workspace-drawer-inner.mobile-explorer-owns-header .workspace-drawer-header {
+	display: none;
+}
+
+.mobile-explorer-title.is-vault-switcher {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	cursor: pointer;
+}
+
+.mobile-explorer-title-chevron {
+	display: inline-flex;
+	color: var(--text-muted);
+}
+
+.mobile-explorer-title-chevron svg {
+	width: 0.6em;
+	height: 0.6em;
+}
