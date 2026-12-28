@@ -238,6 +238,12 @@ export class MobileExplorerView extends ItemView {
 
 	onSettingsChanged() {
 		this.renderHeader();
+		// The Recents entry can be switched off in settings.
+		if (!this.plugin.settings.showRecents && this.showingRecents) {
+			this.showingRecents = false;
+			this.renderHeader();
+		}
+		this.debouncedRefresh();
 	}
 
 	onSortChanged() {
@@ -1108,7 +1114,7 @@ export class MobileExplorerView extends ItemView {
 
 		let restoreEl: HTMLElement | null = null;
 
-		if (this.isHome(folder)) {
+		if (this.isHome(folder) && this.plugin.settings.showRecents) {
 			this.renderRecentsEntry(target);
 		}
 
