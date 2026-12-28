@@ -54,6 +54,19 @@ export function isPathAtOrUnder(path: string, ancestor: string): boolean {
 // History entry marking the Recents view. NUL can never appear in a vault
 // path, so it can't collide with a real folder.
 const RECENTS_LOCATION = "\u0000recents";
+/**
+ * Obsidian's mobile drawer vault-name header. The class changed across
+ * versions (`.workspace-drawer-header` before 1.11,
+ * `.workspace-drawer-active-tab-header` in early 1.11 builds), so match
+ * both. Hiding is driven by a class on <body> (see
+ * applyDrawerHeaderVisibility): the header is not guaranteed to be a
+ * descendant of any ancestor of this view, so ancestor-keyed rules and
+ * marking a possibly-wrong element both failed on device.
+ */
+const DRAWER_HEADER_SELECTOR =
+	".workspace-drawer-header, .workspace-drawer-active-tab-header";
+/** Body class: hide the drawer header while this view is the visible tab. */
+const DRAWER_HEADER_BODY_CLASS = "mobile-explorer-drawer-header-hidden";
 
 interface DropZoneOptions {
 	canDrop?: () => boolean;
@@ -105,6 +118,7 @@ export class MobileExplorerView extends ItemView {
 	private drawerHeaderElCached: HTMLElement | null = null;
 	private drawerVisible = false;
 	private drawerSwitcherRendered = false;
+	private drawerHeaderHiddenByUs = false;
 	private lastTouchAt = 0;
 
 	constructor(leaf: WorkspaceLeaf, plugin: MobileExplorerPlugin) {
@@ -204,6 +218,10 @@ export class MobileExplorerView extends ItemView {
 		this.drawerInnerEl = null;
 		this.drawerHeaderElCached?.removeClass("mobile-explorer-hide-drawer-header");
 		this.drawerHeaderElCached = null;
+		if (this.drawerHeaderHiddenByUs) {
+			activeDocument.body.removeClass(DRAWER_HEADER_BODY_CLASS);
+			this.drawerHeaderHiddenByUs = false;
+		}
 		this.drawerSwitcherRendered = false;
 		this.cancelPendingRefresh();
 		if (this.touchGhostEl) this.endTouchDrag(false);
@@ -223,9 +241,13 @@ export class MobileExplorerView extends ItemView {
 	 * On Obsidian 1.11+ mobile markup the header is not a descendant of the
 	 * ancestor closest() returns for this view (it can be a sibling of the
 	 * inner container, or the view sits in a nested container), so the class
-	 * never matched the header and both headers showed. The fix therefore
-	 * locates the actual .workspace-drawer-header element that belongs to
-	 * this drawer's tab container and marks that element itself.
+	 * never matched the header and both headers showed. Marking the found
+	 * element itself (1.0.38) still failed on device: the walk-up can miss
+	 * the header entirely when Obsidian mounts it outside this view's
+	 * ancestor chain. The robust fix (1.0.40) toggles a class on <body>
+	 * while this view is the visible drawer tab, and CSS hides the header
+	 * wherever it is mounted; the element is still located (now matching
+	 * both the pre-1.11 and 1.11 header classes) for the vault switcher.
 	 */
 	private setupDrawerHeader() {
 		if (this.isDesktop || !Platform.isMobile) return;
@@ -271,7 +293,12 @@ export class MobileExplorerView extends ItemView {
 		// point anywhere, and recording the target now would make
 		// the real retarget below a no-op.
 		if (!this.drawerHeaderObserver && !this.drawerClassObserver) return;
-		const target = this.findDrawerTabRoot() ?? activeDocument.body;
+		const target =
+			this.findDrawerTabRoot() ??
+			this.containerEl.closest<HTMLElement>(
+				".workspace-drawer, .workspace-drawer-inner"
+			) ??
+			activeDocument.body;
 		if (target === this.drawerWatchRoot) return;
 		this.drawerWatchRoot = target;
 		this.drawerHeaderObserver?.disconnect();
@@ -302,7 +329,7 @@ export class MobileExplorerView extends ItemView {
 	private findDrawerTabRoot(): HTMLElement | null {
 		let node: HTMLElement | null = this.containerEl;
 		while (node && node !== activeDocument.body) {
-			if (node.querySelector?.(".workspace-drawer-header")) return node;
+			if (node.querySelector?.(DRAWER_HEADER_SELECTOR)) return node;
 			node = node.parentElement;
 		}
 		return null;
@@ -316,16 +343,22 @@ export class MobileExplorerView extends ItemView {
 	 */
 	private findDrawerHeader(): HTMLElement | null {
 		const root = this.findDrawerTabRoot();
-		const inRoot = root?.querySelector<HTMLElement>(".workspace-drawer-header");
+		const inRoot = root?.querySelector<HTMLElement>(DRAWER_HEADER_SELECTOR);
 		if (inRoot) return inRoot;
-		// Fallback: the left drawer in the document (mobile sidebar). Only
-		// used when this view is connected; the visibility guard decides
-		// whether the header is actually hidden.
+		// Fallbacks: the mobile drawer in the document. Only used when
+		// this view is connected; the visibility guard decides whether
+		// the header is actually hidden, so a wrong-subtree match here
+		// cannot hide another drawer's header spuriously.
 		if (!this.containerEl.isConnected) return null;
 		const drawer =
 			activeDocument.querySelector<HTMLElement>(".workspace-drawer.mod-left") ??
-			activeDocument.querySelector<HTMLElement>(".workspace-drawer");
-		return drawer?.querySelector<HTMLElement>(".workspace-drawer-header") ?? null;
+			activeDocument.querySelector<HTMLElement>(".workspace-drawer") ??
+			activeDocument.querySelector<HTMLElement>(".workspace-drawer-inner");
+		const found = drawer?.querySelector<HTMLElement>(DRAWER_HEADER_SELECTOR) ?? null;
+		if (found) return found;
+		// Last resort: any drawer header in the document (Obsidian may
+		// mount it outside the drawer subtree this view can reach).
+		return activeDocument.querySelector<HTMLElement>(DRAWER_HEADER_SELECTOR);
 	}
 
 	/**
@@ -363,6 +396,16 @@ export class MobileExplorerView extends ItemView {
 			if (visible) root.addClass("mobile-explorer-owns-header");
 			else root.removeClass("mobile-explorer-owns-header");
 		}
+		// Primary hide mechanism: a class on <body>. CSS keyed off body
+		// matches the header wherever Obsidian mounted it (sibling of
+		// the drawer inner, another subtree, rebuilt node) -- unlike
+		// the ancestor class and per-element class above, which both
+		// missed on 1.11 markup when the found element/root was not
+		// the visible header. The element/ancestor classes stay as
+		// belt-and-braces for older markup.
+		if (visible) activeDocument.body.addClass(DRAWER_HEADER_BODY_CLASS);
+		else activeDocument.body.removeClass(DRAWER_HEADER_BODY_CLASS);
+		this.drawerHeaderHiddenByUs = visible;
 		// The view can render before Obsidian puts it in the drawer, so the
 		// vault switcher wasn't found then; redraw once the header resolves.
 		// Guarded by a one-shot flag: renderHeader() mutates the watched
