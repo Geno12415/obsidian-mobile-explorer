@@ -215,7 +215,9 @@ body.is-mobile .mobile-explorer-item {
 	position: fixed;
 	top: 0;
 	left: 0;
-	z-index: var(--layer-dragged-item, 1000);
+	/* Above the mobile sidebar drawer, which sits higher than
+	   --layer-dragged-item and was covering the ghost. */
+	z-index: 2147483647;
 	max-width: 70vw;
 	padding: 8px 14px;
 	border-radius: 10px;
