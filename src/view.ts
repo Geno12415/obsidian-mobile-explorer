@@ -2108,6 +2108,58 @@ export class MobileExplorerView extends ItemView {
 
 	// --- Drag & drop (native on desktop, touch-driven on mobile) ---
 
+	/**
+	 * Promote the touch-drag ghost into the top layer so it paints above
+	 * Obsidian's mobile drawer in every drag (plain long-press drag and
+	 * Select-mode drag alike — both funnel through beginTouchDrag).
+	 *
+	 * Why top layer and not z-index: the ghost is appended to <body>,
+	 * and the drawer/editor form their own stacking contexts above body
+	 * children, so no z-index value (not even 2147483647) can lift a
+	 * body-level box over them — that is exactly what the 1.0.40
+	 * screenshot shows (ghost clipped under the editor layer). The
+	 * Popover API's top layer is the one context that outranks every
+	 * --layer-* drawer context (the same mechanism Obsidian's own menus
+	 * and its app dragManager rely on; cf. File Tree Alternative's
+	 * handlers.ts, which delegates to app.dragManager for the ghost).
+	 *
+	 * Why this is not the failed 1.0.38 attempt: 1.0.38 called
+	 * showPopover() but left the UA popover defaults in force
+	 * (position:fixed; inset:0; margin:auto), which center the box in
+	 * the viewport, so the translate() offsets landed far from the
+	 * finger and clipped at the edge. The ghost CSS now pins
+	 * inset:auto + margin:0 and positions via explicit left/top, so the
+	 * box anchors at the finger exactly like a plain fixed element —
+	 * top-layer placement without the popover centering. Where the
+	 * WebView lacks the Popover API the ghost simply stays a body-level
+	 * fixed box (previous behavior) instead of breaking the drag.
+	 */
+	private promoteGhostToTopLayer(ghost: HTMLElement) {
+		const g = ghost as HTMLElement & {
+			showPopover?: () => void;
+			hidePopover?: () => void;
+		};
+		try {
+			if (typeof g.showPopover === "function") {
+				ghost.setAttribute("popover", "manual");
+				g.showPopover();
+			}
+		} catch {
+			/* top layer unsupported: body-level fixed ghost still applies */
+		}
+	}
+
+	/** Remove the ghost, leaving the top layer cleanly (hide before detach). */
+	private dismissGhost(ghost: HTMLElement) {
+		const g = ghost as HTMLElement & { hidePopover?: () => void };
+		try {
+			g.hidePopover?.();
+		} catch {
+			/* already hidden/detached: remove() below still cleans up */
+		}
+		ghost.remove();
+	}
+
 	private setupDragSource(item: HTMLElement, file: TAbstractFile) {
 		// Touch platforms drag via the long-press gesture in addContextMenu; a
 		// natively draggable row would hijack the long-press there.
@@ -2173,9 +2225,10 @@ export class MobileExplorerView extends ItemView {
 		//    positioned by explicit left/top (no transform, so
 		//    nothing re-anchors it under RTL or a transformed
 		//    ancestor), z-index maxed, pointer-events none.
-		// No top-layer promotion of any kind: 1.0.38 proved it breaks
-		// fixed positioning in this WebView, and the plain body-level
-		// fixed box (1.0.37) is the proven stacking here.
+		// Layering: the box is promoted to the top layer at the end of
+		// this method (promoteGhostToTopLayer) so it paints over the
+		// mobile drawer; 1.0.38 failed only because the popover UA
+		// centering (inset:0/margin:auto) was left in force.
 		this.touchGhostEl = activeDocument.body.createDiv({
 			cls: "mobile-explorer-drag-ghost",
 			text: paths.length > 1 ? `${paths.length} items` : name,
@@ -2204,6 +2257,8 @@ export class MobileExplorerView extends ItemView {
 		});
 		this.touchGhostWidth = width;
 		this.touchGhostHeight = this.touchGhostEl.offsetHeight || 36;
+		// Above the mobile sidebar drawer: promote into the top layer.
+		this.promoteGhostToTopLayer(this.touchGhostEl);
 	}
 
 	private updateTouchDrag(x: number, y: number) {
@@ -2287,7 +2342,7 @@ export class MobileExplorerView extends ItemView {
 		const zone = this.activeDropEl;
 		if (drop && zone?.isConnected) this.dropZones.get(zone)?.onDrop?.();
 		this.clearTouchScroll();
-		this.touchGhostEl?.remove();
+		if (this.touchGhostEl) this.dismissGhost(this.touchGhostEl);
 		this.touchGhostEl = null;
 		this.touchGhostWidth = 0;
 		this.touchGhostHeight = 0;
