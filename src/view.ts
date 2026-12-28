@@ -98,7 +98,11 @@ export class MobileExplorerView extends ItemView {
 	// its Ctrl/Cmd-click selection and never enters this mode.
 	private selectionMode = false;
 	private drawerObserver: IntersectionObserver | null = null;
+	private drawerHeaderObserver: MutationObserver | null = null;
 	private drawerInnerEl: HTMLElement | null = null;
+	private drawerHeaderElCached: HTMLElement | null = null;
+	private drawerVisible = false;
+	private drawerSwitcherRendered = false;
 	private lastTouchAt = 0;
 
 	constructor(leaf: WorkspaceLeaf, plugin: MobileExplorerPlugin) {
@@ -188,7 +192,14 @@ export class MobileExplorerView extends ItemView {
 
 	async onClose() {
 		this.drawerObserver?.disconnect();
+		this.drawerObserver = null;
+		this.drawerHeaderObserver?.disconnect();
+		this.drawerHeaderObserver = null;
 		this.drawerInnerEl?.removeClass("mobile-explorer-owns-header");
+		this.drawerInnerEl = null;
+		this.drawerHeaderElCached?.removeClass("mobile-explorer-hide-drawer-header");
+		this.drawerHeaderElCached = null;
+		this.drawerSwitcherRendered = false;
 		this.cancelPendingRefresh();
 		if (this.touchGhostEl) this.endTouchDrag(false);
 	}
@@ -197,49 +208,164 @@ export class MobileExplorerView extends ItemView {
 
 	/**
 	 * On mobile, Obsidian's drawer has its own header with the vault name,
-	 * which repeated our root title in a different style. While this view
-	 * is the visible sidebar tab, hide that header (CSS keyed off a class
-	 * on the drawer) and let our root title open the vault switcher.
+	 * which repeats our root title in a different style. While this view
+	 * is the visible mobile drawer tab, hide that header directly on the
+	 * header element itself and let our root title open the vault switcher.
+	 *
+	 * The previous fix only toggled a class on an ancestor found with
+	 * closest(".workspace-drawer") / closest(".workspace-drawer-inner") and
+	 * relied on CSS `.mobile-explorer-owns-header .workspace-drawer-header`.
+	 * On Obsidian 1.11+ mobile markup the header is not a descendant of the
+	 * ancestor closest() returns for this view (it can be a sibling of the
+	 * inner container, or the view sits in a nested container), so the class
+	 * never matched the header and both headers showed. The fix therefore
+	 * locates the actual .workspace-drawer-header element that belongs to
+	 * this drawer's tab container and marks that element itself.
 	 */
 	private setupDrawerHeader() {
-		if (this.isDesktop || typeof IntersectionObserver === "undefined") return;
+		if (this.isDesktop || !Platform.isMobile) return;
+		if (typeof IntersectionObserver === "undefined") return;
+		// The drawer is sometimes not in its final place when onOpen runs.
+		// Resolve lazily and retry once layout is ready.
+		this.applyDrawerHeaderVisibility();
+		this.app.workspace.onLayoutReady(() => this.applyDrawerHeaderVisibility());
 		this.drawerObserver = new IntersectionObserver((entries) => {
-			const visible = entries.some((e) => e.isIntersecting);
-			const drawer = this.findDrawer();
-			if (drawer !== this.drawerInnerEl) {
-				this.drawerInnerEl?.removeClass("mobile-explorer-owns-header");
-				this.drawerInnerEl = drawer;
-			}
-			if (!drawer) return;
-			const had = drawer.hasClass("mobile-explorer-owns-header");
-			if (visible) drawer.addClass("mobile-explorer-owns-header");
-			else drawer.removeClass("mobile-explorer-owns-header");
-			// The view can render before Obsidian puts it in the drawer, so
-			// the vault switcher wasn't found then; redraw once it can be.
-			if (visible && !had) this.renderHeader();
+			this.drawerVisible = entries.some((e) => e.isIntersecting);
+			this.applyDrawerHeaderVisibility();
 		});
 		this.drawerObserver.observe(this.containerEl);
+		// Obsidian can rebuild the drawer header (tab switch, sidebar
+		// reopen) after we hid it. Watch the drawer subtree so a recreated
+		// header gets hidden again while this tab stays visible.
+		if (typeof MutationObserver !== "undefined") {
+			this.drawerHeaderObserver = new MutationObserver(() => {
+				this.applyDrawerHeaderVisibility();
+			});
+			const watchRoot = this.findDrawerTabRoot() ?? activeDocument.body;
+			this.drawerHeaderObserver.observe(watchRoot, {
+				childList: true,
+				subtree: true,
+			});
+		}
 	}
 
 	/**
-	 * The mobile drawer this view sits in. Obsidian's markup differs
-	 * between versions (1.11 rebuilt the mobile sidebar), so take the
-	 * outer drawer and fall back to the left drawer in the document.
+	 * The drawer/tab container that owns both this view and Obsidian's
+	 * drawer header. Walk up from the view and take the nearest ancestor
+	 * that actually contains a .workspace-drawer-header; that ancestor is
+	 * the one whose header belongs to the visible tab. Falls back to the
+	 * document's left drawer header on mobile when no ancestor matches.
 	 */
-	private findDrawer(): HTMLElement | null {
-		return (
+	private findDrawerTabRoot(): HTMLElement | null {
+		let node: HTMLElement | null = this.containerEl;
+		while (node && node !== activeDocument.body) {
+			if (node.querySelector?.(".workspace-drawer-header")) return node;
+			node = node.parentElement;
+		}
+		return null;
+	}
+
+	/**
+	 * Locate Obsidian's drawer header for this view's drawer. Prefers the
+	 * header inside the tab root found above; otherwise falls back to the
+	 * header belonging to the left mobile drawer in the document. Returns
+	 * null (never throws) when no header exists yet.
+	 */
+	private findDrawerHeader(): HTMLElement | null {
+		const root = this.findDrawerTabRoot();
+		const inRoot = root?.querySelector<HTMLElement>(".workspace-drawer-header");
+		if (inRoot) return inRoot;
+		// Fallback: the left drawer in the document (mobile sidebar). Only
+		// used when this view is connected; the visibility guard decides
+		// whether the header is actually hidden.
+		if (!this.containerEl.isConnected) return null;
+		const drawer =
+			activeDocument.querySelector<HTMLElement>(".workspace-drawer.mod-left") ??
+			activeDocument.querySelector<HTMLElement>(".workspace-drawer");
+		return drawer?.querySelector<HTMLElement>(".workspace-drawer-header") ?? null;
+	}
+
+	/**
+	 * Show/hide Obsidian's drawer header to match whether this explorer is
+	 * the visible mobile drawer tab. Marks the header element itself (and
+	 * keeps the legacy ancestor class for older markup), and cleans up the
+	 * previously marked header when the target moves.
+	 */
+	private applyDrawerHeaderVisibility() {
+		if (this.isDesktop || !Platform.isMobile) return;
+		const header = this.findDrawerHeader();
+		if (header !== this.drawerHeaderElCached) {
+			this.drawerHeaderElCached?.removeClass("mobile-explorer-hide-drawer-header");
+			this.drawerHeaderElCached = header;
+		}
+		const root = this.findDrawerTabRoot();
+		if (root !== this.drawerInnerEl) {
+			this.drawerInnerEl?.removeClass("mobile-explorer-owns-header");
+			this.drawerInnerEl = root;
+		}
+		// Hidden only while this view is intersecting (visible tab). Before
+		// the observer has fired, treat a connected view inside an open
+		// drawer as visible so the header does not flash on first open.
+		const visible =
+			this.drawerVisible ||
+			(!this.drawerVisible &&
+				this.containerEl.isConnected &&
+				this.isViewInOpenDrawer());
+		if (header) {
+			if (visible) header.addClass("mobile-explorer-hide-drawer-header");
+			else header.removeClass("mobile-explorer-hide-drawer-header");
+		}
+		if (root) {
+			if (visible) root.addClass("mobile-explorer-owns-header");
+			else root.removeClass("mobile-explorer-owns-header");
+		}
+		// The view can render before Obsidian puts it in the drawer, so the
+		// vault switcher wasn't found then; redraw once the header resolves.
+		// Guarded by a one-shot flag: renderHeader() mutates the watched
+		// subtree, so redrawing on every apply would loop via the observer.
+		if (visible && header && !this.drawerSwitcherRendered) {
+			this.drawerSwitcherRendered = true;
+			this.renderHeader();
+		} else if (!header) {
+			this.drawerSwitcherRendered = false;
+		}
+	}
+
+	/** Whether this view currently sits inside an open mobile drawer. */
+	private isViewInOpenDrawer(): boolean {
+		const drawer =
 			this.containerEl.closest<HTMLElement>(".workspace-drawer") ??
-			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner") ??
-			(this.containerEl.isConnected
-				? activeDocument.querySelector<HTMLElement>(".workspace-drawer.mod-left")
-				: null)
+			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner");
+		if (!drawer) return false;
+		// Obsidian marks the open drawer with is-open / mod-open in recent
+		// versions; older markup is simply present when visible. If no
+		// explicit closed marker exists, an intersecting view counts.
+		if (
+			drawer.hasClass("is-open") ||
+			drawer.hasClass("mod-open") ||
+			drawer.hasClass("is-visible")
+		) {
+			return true;
+		}
+		// No explicit state class: fall back to bounding-box intersection
+		// with the viewport.
+		const rect = this.containerEl.getBoundingClientRect();
+		return (
+			rect.width > 0 &&
+			rect.height > 0 &&
+			rect.bottom > 0 &&
+			rect.right > 0 &&
+			rect.top < window.innerHeight &&
+			rect.left < window.innerWidth
 		);
 	}
 
-	/** Obsidian's own drawer header (vault name), or null. */
+	/**
+	 * Obsidian's own drawer header (vault name), or null. Used for the
+	 * vault switcher; never throws when the header does not exist yet.
+	 */
 	private drawerHeaderEl(): HTMLElement | null {
-		const drawer = this.drawerInnerEl ?? this.findDrawer();
-		return drawer?.querySelector<HTMLElement>(".workspace-drawer-header") ?? null;
+		return this.drawerHeaderElCached ?? this.findDrawerHeader();
 	}
 
 	/** Open Obsidian's vault switcher the way its own header would. */
@@ -1832,12 +1958,24 @@ export class MobileExplorerView extends ItemView {
 	// --- Multi-selection (desktop) ---
 
 	private toggleSelection(file: TAbstractFile) {
+		const wasSelected = this.selectedPaths.has(file.path);
 		if (this.selectedPaths.has(file.path)) {
 			this.selectedPaths.delete(file.path);
 			this.itemEls.get(file.path)?.removeClass("is-selected");
 		} else {
 			this.selectedPaths.add(file.path);
 			this.itemEls.get(file.path)?.addClass("is-selected");
+		}
+		// Manual deselect-to-empty in touch selection mode exits the mode
+		// automatically (same cleanup as Done). Only the deselect path
+		// triggers this: clearSelection() callers (drag start, navigation,
+		// Move/Delete completion, long-press menu) keep their own flows
+		// and never route through here, so in-progress drag/drop and
+		// Move/Delete are unaffected. Desktop Ctrl/Cmd toggles never enter
+		// selectionMode, so they are unaffected too.
+		if (wasSelected && this.selectionMode && this.selectedPaths.size === 0) {
+			this.exitSelectionMode();
+			return;
 		}
 		if (this.selectionMode) this.renderHeader();
 	}
@@ -1903,12 +2041,52 @@ export class MobileExplorerView extends ItemView {
 			cls: "mobile-explorer-drag-ghost",
 			text: paths.length > 1 ? `${paths.length} items` : name,
 		});
+		// Body-level z-index alone loses to Obsidian's fixed --layer-* drawer
+		// layers on mobile (the drawer/editor form their own stacking
+		// contexts above body children). Pin the ghost into the top layer
+		// context Obsidian respects: inline max z-index + the layer variable
+		// + promotion to the top layer where supported. pointer-events stay
+		// none (CSS) so elementFromPoint still resolves drop zones beneath.
+		this.touchGhostEl.setCssStyles({
+			zIndex: "2147483647",
+			// @ts-expect-error --layer-dragged-item is an Obsidian theme var
+			"--layer-dragged-item": "2147483647",
+		});
+		const ghost = this.touchGhostEl as HTMLElement & {
+			// Popover/top-layer promotion where the WebView supports it.
+			showPopover?: () => void;
+		};
+		try {
+			ghost.setAttribute("popover", "manual");
+			ghost.showPopover?.();
+		} catch {
+			/* top layer unsupported: inline z-index + body append still apply */
+		}
 	}
 
 	private updateTouchDrag(x: number, y: number) {
-		this.touchGhostEl?.setCssStyles({
-			transform: `translate(${x}px, ${y}px) translate(-50%, -150%)`,
-		});
+		const ghost = this.touchGhostEl;
+		if (ghost) {
+			// Clamp so the ghost (max-width 70vw, offset above the finger)
+			// stays fully on-screen instead of clipping at the edge, in
+			// both LTR and RTL layouts. Measure once per move; the ghost is
+			// position:fixed at 0,0 so its size is its offset size.
+			const vw = window.innerWidth || activeDocument.documentElement.clientWidth;
+			const vh = window.innerHeight || activeDocument.documentElement.clientHeight;
+			const gw = ghost.offsetWidth || Math.round(vw * 0.7);
+			const gh = ghost.offsetHeight || 36;
+			const margin = 8;
+			// Desired center-x is the finger x; keep the whole box inside.
+			let left = x - gw / 2;
+			left = Math.max(margin, Math.min(left, Math.max(margin, vw - gw - margin)));
+			// Desired bottom sits above the finger (~150% lift as before);
+			// clamp top into the viewport too.
+			let top = y - gh * 1.5;
+			top = Math.max(margin, Math.min(top, Math.max(margin, vh - gh - margin)));
+			ghost.setCssStyles({
+				transform: `translate(${left}px, ${top}px)`,
+			});
+		}
 
 		// Find the innermost drop zone under the finger that accepts the drag.
 		let zone: HTMLElement | null = null;

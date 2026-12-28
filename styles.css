@@ -216,7 +216,11 @@ body.is-mobile .mobile-explorer-item {
 	top: 0;
 	left: 0;
 	/* Above the mobile sidebar drawer, which sits higher than
-	   --layer-dragged-item and was covering the ghost. */
+	   --layer-dragged-item and was covering the ghost. Body-level
+	   z-index alone loses to Obsidian's fixed layer stacking contexts,
+	   so the ghost also carries an inline max z-index and is promoted
+	   to the top layer (popover) from JS. Keep pointer-events none so
+	   elementFromPoint still resolves the drop zone under the finger. */
 	z-index: 2147483647;
 	max-width: 70vw;
 	padding: 8px 14px;
@@ -229,6 +233,7 @@ body.is-mobile .mobile-explorer-item {
 	text-overflow: ellipsis;
 	box-shadow: var(--shadow-s);
 	pointer-events: none;
+	will-change: transform;
 }
 
 .mobile-explorer-item.is-dragging {
@@ -496,7 +501,14 @@ body:not(.is-mobile) .mobile-explorer-empty {
 }
 
 /* Mobile: while the explorer is the visible sidebar tab, Obsidian's drawer
-   header (vault name) is hidden; the explorer's root title replaces it. */
+   header (vault name) is hidden; the explorer's root title replaces it.
+   The header element itself carries the hide class (robust on Obsidian
+   1.11+ markup where the header may not be a descendant of the ancestor
+   closest() returns); the ancestor rule is kept for older markup. */
+.is-mobile .mobile-explorer-hide-drawer-header {
+	display: none !important;
+}
+
 .is-mobile .mobile-explorer-owns-header .workspace-drawer-header {
 	display: none;
 }
