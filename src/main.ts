@@ -35,12 +35,15 @@ interface MobileExplorerSettings {
 	// explorer's "Auto-reveal active file". Off by default so nothing
 	// changes for existing users.
 	autoReveal: boolean;
+	// Show the Recents entry at the top of the home folder.
+	showRecents: boolean;
 }
 
 const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	shortcuts: [],
 	sortOrder: "alphabetical",
 	autoReveal: false,
+	showRecents: true,
 };
 
 // The home folder is stored per device (in localStorage, not data.json) so
@@ -330,6 +333,18 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 				);
 				dropdown.onChange((value) => this.plugin.setHomeFolderPath(value));
 			});
+
+		new Setting(containerEl)
+			.setName("Show recents")
+			.setDesc("Show the recents entry at the top of the home folder.")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showRecents)
+					.onChange(async (value) => {
+						this.plugin.settings.showRecents = value;
+						await this.plugin.saveSettings();
+					})
+			);
 
 		new Setting(containerEl)
 			.setName("Auto-reveal active file")

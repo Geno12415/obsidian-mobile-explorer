@@ -205,29 +205,70 @@ export class MobileExplorerView extends ItemView {
 		if (this.isDesktop || typeof IntersectionObserver === "undefined") return;
 		this.drawerObserver = new IntersectionObserver((entries) => {
 			const visible = entries.some((e) => e.isIntersecting);
-			const inner = this.containerEl.closest<HTMLElement>(
-				".workspace-drawer-inner"
-			);
-			if (inner !== this.drawerInnerEl) {
+			const drawer = this.findDrawer();
+			if (drawer !== this.drawerInnerEl) {
 				this.drawerInnerEl?.removeClass("mobile-explorer-owns-header");
-				this.drawerInnerEl = inner;
+				this.drawerInnerEl = drawer;
 			}
-			if (!inner) return;
-			if (visible) inner.addClass("mobile-explorer-owns-header");
-			else inner.removeClass("mobile-explorer-owns-header");
+			if (!drawer) return;
+			const had = drawer.hasClass("mobile-explorer-owns-header");
+			if (visible) drawer.addClass("mobile-explorer-owns-header");
+			else drawer.removeClass("mobile-explorer-owns-header");
+			// The view can render before Obsidian puts it in the drawer, so
+			// the vault switcher wasn't found then; redraw once it can be.
+			if (visible && !had) this.renderHeader();
 		});
 		this.drawerObserver.observe(this.containerEl);
 	}
 
-	/** Obsidian's own vault-name element in the mobile drawer header. */
-	private vaultSwitcherEl(): HTMLElement | null {
-		const inner =
-			this.drawerInnerEl ??
-			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner");
+	/**
+	 * The mobile drawer this view sits in. Obsidian's markup differs
+	 * between versions (1.11 rebuilt the mobile sidebar), so take the
+	 * outer drawer and fall back to the left drawer in the document.
+	 */
+	private findDrawer(): HTMLElement | null {
 		return (
-			inner?.querySelector<HTMLElement>(".workspace-drawer-header-name") ??
-			null
+			this.containerEl.closest<HTMLElement>(".workspace-drawer") ??
+			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner") ??
+			(this.containerEl.isConnected
+				? activeDocument.querySelector<HTMLElement>(".workspace-drawer.mod-left")
+				: null)
 		);
+	}
+
+	/** Obsidian's own drawer header (vault name), or null. */
+	private drawerHeaderEl(): HTMLElement | null {
+		const drawer = this.drawerInnerEl ?? this.findDrawer();
+		return drawer?.querySelector<HTMLElement>(".workspace-drawer-header") ?? null;
+	}
+
+	/** Open Obsidian's vault switcher the way its own header would. */
+	private openVaultSwitcher() {
+		const header = this.drawerHeaderEl();
+		const select = header?.querySelector<HTMLSelectElement>("select");
+		if (select) {
+			try {
+				const picker = select as HTMLSelectElement & {
+					showPicker?: () => void;
+				};
+				if (typeof picker.showPicker === "function") {
+					picker.showPicker();
+					return;
+				}
+			} catch {
+				/* fall through */
+			}
+		}
+		const target =
+			header?.querySelector<HTMLElement>(
+				".workspace-drawer-header-switcher, .workspace-drawer-header-name"
+			) ?? null;
+		if (target) {
+			target.click();
+			return;
+		}
+		const app = this.app as typeof this.app & { openVaultChooser?: () => void };
+		if (typeof app.openVaultChooser === "function") app.openVaultChooser();
 	}
 
 	revealFile(file: TFile) {
@@ -238,6 +279,12 @@ export class MobileExplorerView extends ItemView {
 
 	onSettingsChanged() {
 		this.renderHeader();
+		// The Recents entry can be switched off in settings.
+		if (!this.plugin.settings.showRecents && this.showingRecents) {
+			this.showingRecents = false;
+			this.renderHeader();
+		}
+		this.debouncedRefresh();
 	}
 
 	onSortChanged() {
@@ -729,12 +776,11 @@ export class MobileExplorerView extends ItemView {
 			// At the vault root on mobile the title stands in for Obsidian's
 			// hidden vault name: tapping it opens the vault switcher.
 			if (!this.isDesktop && this.currentFolder.isRoot()) {
-				const switcher = this.vaultSwitcherEl();
-				if (switcher) {
+				if (this.drawerHeaderEl()) {
 					title.addClass("is-vault-switcher");
 					const chevron = title.createSpan("mobile-explorer-title-chevron");
 					setIcon(chevron, "chevrons-up-down");
-					title.addEventListener("click", () => switcher.click());
+					title.addEventListener("click", () => this.openVaultSwitcher());
 				}
 			}
 		}
@@ -1108,7 +1154,7 @@ export class MobileExplorerView extends ItemView {
 
 		let restoreEl: HTMLElement | null = null;
 
-		if (this.isHome(folder)) {
+		if (this.isHome(folder) && this.plugin.settings.showRecents) {
 			this.renderRecentsEntry(target);
 		}
 
