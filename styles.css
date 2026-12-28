@@ -497,7 +497,7 @@ body:not(.is-mobile) .mobile-explorer-empty {
 
 /* Mobile: while the explorer is the visible sidebar tab, Obsidian's drawer
    header (vault name) is hidden; the explorer's root title replaces it. */
-.is-mobile .workspace-drawer-inner.mobile-explorer-owns-header .workspace-drawer-header {
+.is-mobile .mobile-explorer-owns-header .workspace-drawer-header {
 	display: none;
 }
 

@@ -5,6 +5,8 @@ Changes collect on branch `next` and ship together in one release when Abdelrahm
 ## Done on `next` (not released)
 - Setting "Show recents" (on by default): turn off to hide the Recents entry at the top of the home folder.
 
+- Fix: single header on mobile didn't work on his phone (1.0.35, Obsidian's new mobile sidebar). Now finds the outer drawer, redraws when shown, opens the vault picker via select.showPicker / click / openVaultChooser.
+
 ## Ideas / requests waiting
 - (none yet)
 
