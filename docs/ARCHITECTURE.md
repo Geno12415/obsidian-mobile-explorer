@@ -1,39 +1,21 @@
-# ARCHITECTURE — Mobile Explorer
+# ARCHITECTURE
 
-## Overview
+## المكونات
+| الملف | المسؤولية |
+|---|---|
+| `src/main.ts` | تسجيل الـview، الإعدادات (data.json)، المجلد الرئيسي (localStorage)، الأوامر، Auto-reveal |
+| `src/view.ts` | الرسم والتنقل، السحب باللمس والماوس، الضغطة الطويلة والقايمة، الترتيب، وضع التحديد، الهيدر الواحد على التليفون |
+| `src/print.ts` | تحويل النوتة لـ PDF ومشاركتها |
+| `styles.css` | الشكل |
 
-إضافة Obsidian (JS) بتحل محل مستكشف الملفات الأصلي بواجهة تنقّل drill-down بأسلوب Apple Notes. النسخة المحلية 1.0.32، وبتشتغل على الموبايل والديسكتوب (`isDesktopOnly: false`). (المصدر: `manifest.json`، فولدر درايف 24 ديسمبر)
+## مسار البيانات
+- بيقرا الملفات من `app.vault` ويرسم محتوى المجلد الحالي بس.
+- النقل بـ `app.fileManager.renameFile`، والحذف عن طريق Obsidian.
+- الهيدر الواحد: IntersectionObserver يحط class `mobile-explorer-owns-header` لما المستكشف ظاهر، فيستخبى `.workspace-drawer-header`.
 
-## Components
+## الإصدار
+`release.yml` على كل push لـ `main`: lint ← رفع رقم الـpatch ← build ← tag و release على GitHub. commit فيه `[skip ci]` مايعملش إصدار (للتوثيق بس).
 
-| المكوّن | المسؤولية | المصدر |
-|---|---|---|
-| المانيفست | id `mobile-explorer`، إصدار 1.0.32، أقل إصدار Obsidian 1.8.7 | `manifest.json` |
-| الواجهة | مستكشف drill-down بديل للـFiles | وصف المانيفست |
-| السحب والإفلات | نقل ملف بين مجلدات | طلب المستخدم + معالجات `dragstart`/`dragover`/`drop` في الكود |
-| الترتيب | ترتيب عناصر المجلد | طلب المستخدم + استخدامات `sort` في الكود |
-| التنسيق | شكل المستكشف | `styles.css` (9.3KB) |
-
-> تفاصيل الوحدات والأوامر والإعدادات جوه `main.js`: **UNKNOWN** — الملف مش موثّق وفيه كود إضافة تانية (شوف التحذير في README).
-
-## Data flow
-
-**UNKNOWN** — مش موثق كيف بتقرا شجرة الـvault ولا كيف بتنفّذ النقل.
-
-## External services
-
-- **GitHub** — `Geno12415/mobile-explorer` (خاص).
-- **Google Drive** — فولدر `mobile-explorer` فيه ملفات الإصدار (24 ديسمبر).
-
-## Constraints
-
-1. نفس الـplugin id (`mobile-explorer`) عشان تحل محل أي نسخة مثبتة.
-2. `isDesktopOnly: false` — لازم تشتغل على الموبايل.
-3. أي ميزة في Files الأصلي لازم تكون موجودة (شرط المستخدم).
-4. الريبو خاص، ومفيش كود مرفوع فيه لحد الآن.
-
-## UNKNOWN
-
-- بنية الكود والأوامر والإعدادات.
-- طريقة النقل والترتيب والتفاصيل التقنية.
-- قايمة الفجوات مع Files الأصلي.
+## قيود
+- نفس الـid `mobile-explorer`.
+- لازم يشتغل على التليفون (`isDesktopOnly: false`).
