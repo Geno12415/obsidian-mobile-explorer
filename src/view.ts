@@ -99,6 +99,8 @@ export class MobileExplorerView extends ItemView {
 	private selectionMode = false;
 	private drawerObserver: IntersectionObserver | null = null;
 	private drawerHeaderObserver: MutationObserver | null = null;
+	private drawerClassObserver: MutationObserver | null = null;
+	private drawerWatchRoot: HTMLElement | null = null;
 	private drawerInnerEl: HTMLElement | null = null;
 	private drawerHeaderElCached: HTMLElement | null = null;
 	private drawerVisible = false;
@@ -195,6 +197,9 @@ export class MobileExplorerView extends ItemView {
 		this.drawerObserver = null;
 		this.drawerHeaderObserver?.disconnect();
 		this.drawerHeaderObserver = null;
+		this.drawerClassObserver?.disconnect();
+		this.drawerClassObserver = null;
+		this.drawerWatchRoot = null;
 		this.drawerInnerEl?.removeClass("mobile-explorer-owns-header");
 		this.drawerInnerEl = null;
 		this.drawerHeaderElCached?.removeClass("mobile-explorer-hide-drawer-header");
@@ -236,17 +241,55 @@ export class MobileExplorerView extends ItemView {
 		this.drawerObserver.observe(this.containerEl);
 		// Obsidian can rebuild the drawer header (tab switch, sidebar
 		// reopen) after we hid it. Watch the drawer subtree so a recreated
-		// header gets hidden again while this tab stays visible.
+		// header gets hidden again while this tab stays visible. The
+		// watched root is re-resolved on every apply: Obsidian can move
+		// the view into its final drawer after onOpen, and watching the
+		// node captured here would miss the rebuilt header entirely.
+		// Attribute changes on the drawer itself are watched too, so a
+		// drawer open/close class flip re-evaluates visibility at once
+		// instead of waiting for an intersection callback that a
+		// transform-driven drawer may never deliver.
 		if (typeof MutationObserver !== "undefined") {
 			this.drawerHeaderObserver = new MutationObserver(() => {
 				this.applyDrawerHeaderVisibility();
 			});
-			const watchRoot = this.findDrawerTabRoot() ?? activeDocument.body;
-			this.drawerHeaderObserver.observe(watchRoot, {
-				childList: true,
-				subtree: true,
+			this.drawerClassObserver = new MutationObserver(() => {
+				this.applyDrawerHeaderVisibility();
 			});
+			this.retargetDrawerObservers();
 		}
+	}
+
+	/**
+	 * Point both mutation observers at the current drawer tab root (or
+	 * the document body before the view is placed). No-op when the
+	 * target has not changed, so repeated applies stay cheap.
+	 */
+	private retargetDrawerObservers() {
+		// Observers are created after the first apply() calls in
+		// setupDrawerHeader; until they exist there is nothing to
+		// point anywhere, and recording the target now would make
+		// the real retarget below a no-op.
+		if (!this.drawerHeaderObserver && !this.drawerClassObserver) return;
+		const target = this.findDrawerTabRoot() ?? activeDocument.body;
+		if (target === this.drawerWatchRoot) return;
+		this.drawerWatchRoot = target;
+		this.drawerHeaderObserver?.disconnect();
+		this.drawerClassObserver?.disconnect();
+		this.drawerHeaderObserver?.observe(target, {
+			childList: true,
+			subtree: true,
+		});
+		// Drawer open/close is signalled by classes on the drawer
+		// element (is-open / mod-open and friends), not by layout.
+		const drawer =
+			this.containerEl.closest<HTMLElement>(".workspace-drawer") ??
+			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner") ??
+			target;
+		this.drawerClassObserver?.observe(drawer, {
+			attributes: true,
+			attributeFilter: ["class"],
+		});
 	}
 
 	/**
@@ -293,6 +336,7 @@ export class MobileExplorerView extends ItemView {
 	 */
 	private applyDrawerHeaderVisibility() {
 		if (this.isDesktop || !Platform.isMobile) return;
+		this.retargetDrawerObservers();
 		const header = this.findDrawerHeader();
 		if (header !== this.drawerHeaderElCached) {
 			this.drawerHeaderElCached?.removeClass("mobile-explorer-hide-drawer-header");
@@ -331,15 +375,24 @@ export class MobileExplorerView extends ItemView {
 		}
 	}
 
-	/** Whether this view currently sits inside an open mobile drawer. */
+	/**
+	 * Whether this view currently sits inside an open mobile drawer.
+	 *
+	 * The drawer is shown/hidden with a transform, so the view's own
+	 * bounding box can intersect the viewport while the drawer is
+	 * closed (the off-canvas drawer still reports layout boxes). Test
+	 * the drawer element itself instead: an explicit open class wins;
+	 * otherwise the drawer's rect must actually overlap the viewport.
+	 * The view rect is deliberately not used — with the header hidden
+	 * the view is the full drawer height, so its box always overlaps.
+	 */
 	private isViewInOpenDrawer(): boolean {
 		const drawer =
 			this.containerEl.closest<HTMLElement>(".workspace-drawer") ??
 			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner");
 		if (!drawer) return false;
 		// Obsidian marks the open drawer with is-open / mod-open in recent
-		// versions; older markup is simply present when visible. If no
-		// explicit closed marker exists, an intersecting view counts.
+		// versions. Any of these classes settles it immediately.
 		if (
 			drawer.hasClass("is-open") ||
 			drawer.hasClass("mod-open") ||
@@ -347,9 +400,17 @@ export class MobileExplorerView extends ItemView {
 		) {
 			return true;
 		}
-		// No explicit state class: fall back to bounding-box intersection
-		// with the viewport.
-		const rect = this.containerEl.getBoundingClientRect();
+		// Explicit closed markers settle it the other way.
+		if (
+			drawer.hasClass("is-closed") ||
+			drawer.hasClass("mod-closed") ||
+			drawer.hasClass("is-hidden")
+		) {
+			return false;
+		}
+		// No state class either way: the drawer's own box must overlap
+		// the viewport (a closed transform-driven drawer sits outside).
+		const rect = drawer.getBoundingClientRect();
 		return (
 			rect.width > 0 &&
 			rect.height > 0 &&
@@ -2052,37 +2113,36 @@ export class MobileExplorerView extends ItemView {
 			// @ts-expect-error --layer-dragged-item is an Obsidian theme var
 			"--layer-dragged-item": "2147483647",
 		});
-		const ghost = this.touchGhostEl as HTMLElement & {
-			// Popover/top-layer promotion where the WebView supports it.
-			showPopover?: () => void;
-		};
-		try {
-			ghost.setAttribute("popover", "manual");
-			ghost.showPopover?.();
-		} catch {
-			/* top layer unsupported: inline z-index + body append still apply */
-		}
+		// No popover/top-layer promotion: in the Android WebView the
+		// promoted ghost loses its position:fixed containing block, so
+		// the translate() offsets land relative to the popover's
+		// default anchoring instead of the viewport — the ghost ended
+		// up far from the finger and clipped at the edge. The inline
+		// max z-index above (plus the CSS rule) keeps the plain
+		// body-level ghost on top, as it was before.
 	}
 
 	private updateTouchDrag(x: number, y: number) {
 		const ghost = this.touchGhostEl;
 		if (ghost) {
-			// Clamp so the ghost (max-width 70vw, offset above the finger)
-			// stays fully on-screen instead of clipping at the edge, in
-			// both LTR and RTL layouts. Measure once per move; the ghost is
-			// position:fixed at 0,0 so its size is its offset size.
+			// Position from the finger with the same lift as the
+			// original single-translate form: the ghost's bottom edge
+			// sits a fixed gap above the finger. Horizontal clamping
+			// keeps the box on-screen near the edges; touch
+			// coordinates are viewport-absolute, so this is identical
+			// in LTR and RTL. The ghost is position:fixed at 0,0, so
+			// its offset size is its rendered size.
 			const vw = window.innerWidth || activeDocument.documentElement.clientWidth;
-			const vh = window.innerHeight || activeDocument.documentElement.clientHeight;
 			const gw = ghost.offsetWidth || Math.round(vw * 0.7);
 			const gh = ghost.offsetHeight || 36;
 			const margin = 8;
-			// Desired center-x is the finger x; keep the whole box inside.
+			// Center-x follows the finger, clamped inside the viewport.
 			let left = x - gw / 2;
 			left = Math.max(margin, Math.min(left, Math.max(margin, vw - gw - margin)));
-			// Desired bottom sits above the finger (~150% lift as before);
-			// clamp top into the viewport too.
-			let top = y - gh * 1.5;
-			top = Math.max(margin, Math.min(top, Math.max(margin, vh - gh - margin)));
+			// Bottom edge a fixed gap above the finger (the finger
+			// never hides the ghost, and the gap does not grow with
+			// the ghost's height).
+			const top = Math.max(margin, y - gh - 16);
 			ghost.setCssStyles({
 				transform: `translate(${left}px, ${top}px)`,
 			});
