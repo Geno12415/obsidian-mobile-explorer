@@ -213,13 +213,6 @@ body.is-mobile .mobile-explorer-item {
 /* Drag & drop */
 .mobile-explorer-drag-ghost {
 	position: fixed;
-	/* Popover UA defaults are inset:0 + margin:auto (viewport-centered).
-	   Pin inset:auto + margin:0 so the promoted (top-layer) ghost anchors
-	   at the explicit left/top JS sets from the finger, instead of being
-	   centered — that centering is what put the 1.0.38 ghost far from the
-	   finger, clipped at the edge. Harmless for the plain fixed fallback. */
-	inset: auto;
-	margin: 0;
 	right: auto;
 	/* Body-level fixed box (appended to <body> by JS, like
 	   SortableJS's fallback ghost and kanban's DragOverlay portal):
