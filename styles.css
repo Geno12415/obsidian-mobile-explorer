@@ -524,11 +524,21 @@ body.mobile-explorer-drawer-header-hidden .workspace-drawer-header-switcher {
 	display: none !important;
 }
 
+/* The header node itself when JS marked it (drawer internals headerEl
+   or a DOM-found header): same hiding, whichever node Obsidian built.
+   Covers the vault-switcher node even when it is not the header root. */
+.is-mobile .mobile-explorer-hide-drawer-header.workspace-drawer-header,
+.is-mobile .mobile-explorer-hide-drawer-header.workspace-drawer-active-tab-header,
+.is-mobile .mobile-explorer-hide-drawer-header.workspace-drawer-vault-switcher,
+.is-mobile .mobile-explorer-hide-drawer-header.workspace-drawer-header-switcher {
+	display: none !important;
+}
+
 .is-mobile .mobile-explorer-owns-header .workspace-drawer-header,
 .is-mobile .mobile-explorer-owns-header .workspace-drawer-active-tab-header,
 .is-mobile .mobile-explorer-owns-header .workspace-drawer-vault-switcher,
 .is-mobile .mobile-explorer-owns-header .workspace-drawer-header-switcher {
-	display: none;
+	display: none !important;
 }
 
 .mobile-explorer-title.is-vault-switcher {
