@@ -215,12 +215,18 @@ body.is-mobile .mobile-explorer-item {
 	position: fixed;
 	top: 0;
 	left: 0;
+	right: auto;
 	/* Above the mobile sidebar drawer, which sits higher than
 	   --layer-dragged-item and was covering the ghost. Body-level
 	   z-index alone loses to Obsidian's fixed layer stacking contexts,
-	   so the ghost also carries an inline max z-index and is promoted
-	   to the top layer (popover) from JS. Keep pointer-events none so
-	   elementFromPoint still resolves the drop zone under the finger. */
+	   so the ghost also carries an inline max z-index from JS.
+	   No popover/top-layer promotion: in the Android WebView the
+	   promoted ghost loses its fixed containing block and the
+	   translate() offsets land far from the finger. left/right are
+	   pinned explicitly so an RTL document direction cannot anchor
+	   the fixed box from the right edge instead. Keep
+	   pointer-events none so elementFromPoint still resolves the
+	   drop zone under the finger. */
 	z-index: 2147483647;
 	max-width: 70vw;
 	padding: 8px 14px;
