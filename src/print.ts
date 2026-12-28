@@ -10,6 +10,8 @@ import {
 	arrayBufferToBase64,
 } from "obsidian";
 import { jsPDF } from "jspdf";
+import { FONT_DEJAVU_BOLD_B64 } from "./fonts/dejavu-bold";
+import { FONT_DEJAVU_REGULAR_B64 } from "./fonts/dejavu-regular";
 
 // Prints a note. On desktop the rendered note is loaded into a hidden iframe
 // and sent to the system print dialog. On mobile window.print() is a no-op
@@ -293,6 +295,9 @@ interface Span {
 	code: boolean;
 	strike: boolean;
 	href: string | null;
+	// Text contains Arabic: draw with the embedded font (the built-in
+	// fonts have no Arabic glyphs).
+	arabic: boolean;
 }
 
 interface LinePart {
@@ -319,16 +324,96 @@ function makeSpan(text: string, style: Partial<Span> = {}): Span {
 		code: style.code ?? false,
 		strike: style.strike ?? false,
 		href: style.href ?? null,
+		arabic: style.arabic ?? containsArabic(text),
 	};
 }
 
-// The PDF uses the 14 built-in fonts, which cover WinAnsi (Latin-1 plus
-// common typographic punctuation). Anything else would render as mojibake,
-// so common symbols are transliterated, invisible/emoji characters dropped,
-// and the rest replaced with "?".
+// The PDF uses the 14 built-in fonts (WinAnsi: Latin-1 plus common
+// typographic punctuation) for Latin text, and an embedded DejaVu subset
+// for Arabic. Anything outside both would render as mojibake, so common
+// symbols are transliterated, invisible/emoji characters dropped, and the
+// rest replaced with "?". Arabic (including presentation forms, which
+// jsPDF's shaping module substitutes before drawing) passes through to
+// the embedded font.
 const WINANSI_EXTRAS = new Set(
 	"€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"
 );
+const AR_FONT_FAMILY = "DejaVuAr";
+
+// True when the code point is Arabic script or an Arabic presentation
+// form — i.e. text that must go through the embedded font.
+function isArabicCodePoint(cp: number): boolean {
+	return (
+		(cp >= 0x0600 && cp <= 0x06ff) || // Arabic
+		(cp >= 0x0750 && cp <= 0x077f) || // Arabic Supplement
+		(cp >= 0x08a0 && cp <= 0x08ff) || // Arabic Extended-A
+		(cp >= 0xfb50 && cp <= 0xfdff) || // Presentation Forms-A
+		(cp >= 0xfe70 && cp <= 0xfeff) // Presentation Forms-B
+	);
+}
+
+// True when the text is predominantly Arabic, so the line should be
+// laid out right-to-left (right-aligned, first word at the right edge).
+function isRtlText(text: string): boolean {
+	let arabic = 0;
+	let latin = 0;
+	for (const ch of text) {
+		const cp = ch.codePointAt(0) ?? 0;
+		if (isArabicCodePoint(cp)) arabic++;
+		else if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a))
+			latin++;
+	}
+	return arabic > 0 && arabic >= latin;
+}
+
+function containsArabic(text: string): boolean {
+	for (const ch of text) {
+		if (isArabicCodePoint(ch.codePointAt(0) ?? 0)) return true;
+	}
+	return false;
+}
+
+// Direction of a run of text for bidi layout: "rtl" for Arabic runs,
+// "ltr" for Latin/digit runs. Neutrals (spaces, punctuation) attach to
+// the preceding run as trailing text: jsPDF preserves trailing space
+// width inside the run's box when drawing align:"right", but trims
+// leading space, which would collapse the gap between runs. Leading
+// neutrals before the first strong character join the first run.
+function splitRuns(text: string): { text: string; rtl: boolean }[] {
+	const runs: { text: string; rtl: boolean }[] = [];
+	let pending = "";
+	for (const ch of text) {
+		const cp = ch.codePointAt(0) ?? 0;
+		const strong: boolean | null = isArabicCodePoint(cp)
+			? true
+			: (cp >= 0x41 && cp <= 0x5a) ||
+					(cp >= 0x61 && cp <= 0x7a) ||
+					(cp >= 0x30 && cp <= 0x39) ||
+					(cp >= 0xc0 && cp <= 0x24f)
+				? false
+				: null;
+		if (strong === null) {
+			pending += ch;
+			continue;
+		}
+		const last = runs[runs.length - 1];
+		if (!last) {
+			runs.push({ text: pending + ch, rtl: strong });
+		} else if (last.rtl === strong) {
+			last.text += pending + ch;
+		} else {
+			last.text += pending;
+			runs.push({ text: ch, rtl: strong });
+		}
+		pending = "";
+	}
+	if (pending) {
+		const last = runs[runs.length - 1];
+		if (last) last.text += pending;
+		else runs.push({ text: pending, rtl: false });
+	}
+	return runs;
+}
 const CHAR_MAP: Record<string, string> = {
 	"→": "->",
 	"←": "<-",
@@ -367,6 +452,10 @@ function sanitize(text: string): string {
 			out += ch;
 			continue;
 		}
+		if (isArabicCodePoint(cp)) {
+			out += ch;
+			continue;
+		}
 		const mapped = CHAR_MAP[ch];
 		if (mapped !== undefined) {
 			out += mapped;
@@ -390,6 +479,17 @@ export class PdfWriter {
 
 	constructor() {
 		this.doc = new jsPDF({ unit: "pt", format: "letter", compress: true });
+		// Embedded DejaVu subset (Latin + Arabic + presentation forms) for
+		// Arabic text; the built-in fonts have no Arabic glyphs. Registered
+		// lazily-used families only — jsPDF embeds a font only when drawn.
+		try {
+			this.doc.addFileToVFS("DejaVuAr-normal.ttf", FONT_DEJAVU_REGULAR_B64);
+			this.doc.addFont("DejaVuAr-normal.ttf", AR_FONT_FAMILY, "normal");
+			this.doc.addFileToVFS("DejaVuAr-bold.ttf", FONT_DEJAVU_BOLD_B64);
+			this.doc.addFont("DejaVuAr-bold.ttf", AR_FONT_FAMILY, "bold");
+		} catch {
+			// Fall back to the built-in fonts; Arabic degrades to "?" again.
+		}
 		this.pageW = this.doc.internal.pageSize.getWidth();
 		this.pageH = this.doc.internal.pageSize.getHeight();
 		this.y = this.margin;
@@ -424,7 +524,16 @@ export class PdfWriter {
 					: style.italic
 						? "italic"
 						: "normal";
-		this.doc.setFont(style.code ? "courier" : "helvetica", variant);
+		// Code stays monospace Courier. Arabic has no monospace requirement
+		// here, so Arabic code also uses the embedded font (Courier has no
+		// Arabic glyphs at all).
+		if (style.code && !style.arabic) {
+			this.doc.setFont("courier", variant);
+		} else if (style.arabic) {
+			this.doc.setFont(AR_FONT_FAMILY, style.bold ? "bold" : "normal");
+		} else {
+			this.doc.setFont("helvetica", variant);
+		}
 		this.doc.setFontSize(size);
 	}
 
@@ -503,8 +612,74 @@ export class PdfWriter {
 		lineHeight: number,
 		color: [number, number, number]
 	): void {
-		let cx = x;
 		const baseline = top + size * 0.95;
+		const lineText = line.parts.map((p) => p.text).join("");
+		// Arabic lines run right-to-left: start at the right edge of the
+		// text area and lay parts out leftwards so the first word sits at
+		// the right margin. jsPDF's bidi handling shapes each part's
+		// internal order; part order is reversed here.
+		if (isRtlText(lineText)) {
+			// jsPDF's own bidi (setR2L/isInputRtl) reverses mixed lines
+			// character-wise and breaks Arabic shaping, so lay the runs
+			// out manually: split each part into single-direction runs
+			// and place them right-to-left in logical order. Each run
+			// core is drawn with align:"right"; Arabic cores also get
+			// isOutputRtl, which places trailing punctuation (period,
+			// comma) at the visual end instead of the start. Edge
+			// whitespace is trimmed by jsPDF when drawing, so it is
+			// accounted for manually around each core.
+			let right = x + line.width;
+			for (const part of line.parts) {
+				const c = part.span.href ? LINK_COLOR : color;
+				for (const run of splitRuns(part.text)) {
+					const lead = run.text.match(/^\s+/)?.[0] ?? "";
+					const core = run.text.trim();
+					const trail = core
+						? run.text.slice(lead.length + core.length)
+						: "";
+					const leadW = lead
+						? this.measure(lead, part.span, size)
+						: 0;
+					const coreW = core
+						? this.measure(core, part.span, size)
+						: 0;
+					const trailW = trail
+						? this.measure(trail, part.span, size)
+						: 0;
+					right -= leadW;
+					if (core) {
+						this.applyFont(part.span, size);
+						this.doc.setTextColor(c[0], c[1], c[2]);
+						this.doc.text(
+							core,
+							right,
+							baseline,
+							run.rtl
+								? { align: "right", isOutputRtl: true }
+								: { align: "right" }
+						);
+						if (part.span.href) {
+							this.doc.link(right - coreW, top, coreW, lineHeight, {
+								url: part.span.href,
+							});
+						}
+						if (part.span.strike) {
+							this.doc.setDrawColor(c[0], c[1], c[2]);
+							this.doc.setLineWidth(0.6);
+							this.doc.line(
+								right - coreW,
+								baseline - size * 0.3,
+								right,
+								baseline - size * 0.3
+							);
+						}
+					}
+					right -= coreW + trailW;
+				}
+			}
+			return;
+		}
+		let cx = x;
 		for (const part of line.parts) {
 			this.applyFont(part.span, size);
 			const c = part.span.href ? LINK_COLOR : color;
@@ -541,16 +716,25 @@ export class PdfWriter {
 		const lineHeight = opts.size * LINE_FACTOR;
 		for (const line of lines) {
 			this.ensureRoom(lineHeight);
+			// Right-align Arabic lines to the mirrored text area's
+			// right edge (indent grows on the right for RTL blocks).
+			const lineText = line.parts.map((p) => p.text).join("");
+			const rtl = isRtlText(lineText);
 			if (opts.bars) {
 				this.doc.setDrawColor(200);
 				this.doc.setLineWidth(2);
 				for (const bx of opts.bars) {
-					this.doc.line(bx, this.y, bx, this.y + lineHeight);
+					// Mirror the quote bar for RTL lines.
+					const barX = rtl ? this.pageW - bx : bx;
+					this.doc.line(barX, this.y, barX, this.y + lineHeight);
 				}
 			}
+			const lineX = rtl
+				? this.pageW - this.margin - (opts.x - this.margin) - line.width
+				: opts.x;
 			this.drawLineAt(
 				line,
-				opts.x,
+				lineX,
 				this.y,
 				opts.size,
 				lineHeight,
@@ -692,7 +876,8 @@ export class NoteRenderer {
 					/[\r\n]+/g,
 					" "
 				);
-				if (text) spans.push({ ...s, text });
+				if (text)
+					spans.push({ ...s, text, arabic: containsArabic(text) });
 				return;
 			}
 			if (!node.instanceOf(HTMLElement)) return;
@@ -784,6 +969,13 @@ export class NoteRenderer {
 		const markerX = w.margin + ctx.indent;
 		const textX = markerX + LIST_INDENT;
 		const lines = w.wrap(spans, w.usableW - ctx.indent - LIST_INDENT, size);
+		const rtl = isRtlText(spans.map((s) => s.text).join(""));
+		// Arabic lists mirror LTR: the marker sits at the right margin
+		// and the text block runs from just left of it to the left
+		// margin. (The text width excludes the marker column, so the
+		// block's right edge is LIST_INDENT left of the margin.)
+		const rightEdge = w.pageW - w.margin - ctx.indent;
+		const effMarkerX = rtl ? rightEdge - LIST_INDENT : markerX;
 
 		w.ensureRoom(lineHeight);
 		const isTask = li.classList.contains("task-list-item");
@@ -793,34 +985,38 @@ export class NoteRenderer {
 				li.querySelector("input")?.checked === true;
 			const box = size * 0.7;
 			const by = w.y + (lineHeight - box) / 2 - 1;
+			const checkboxX = rtl ? rightEdge - box - 1 : markerX + 1;
 			w.doc.setDrawColor(120, 120, 120);
 			w.doc.setLineWidth(0.8);
-			w.doc.rect(markerX + 1, by, box, box);
+			w.doc.rect(checkboxX, by, box, box);
 			if (checked) {
 				w.doc.line(
-					markerX + 1 + box * 0.2,
+					checkboxX + box * 0.2,
 					by + box * 0.55,
-					markerX + 1 + box * 0.45,
+					checkboxX + box * 0.45,
 					by + box * 0.8
 				);
 				w.doc.line(
-					markerX + 1 + box * 0.45,
+					checkboxX + box * 0.45,
 					by + box * 0.8,
-					markerX + 1 + box * 0.85,
+					checkboxX + box * 0.85,
 					by + box * 0.2
 				);
 			}
 		} else if (index !== null) {
 			w.applyFont({}, size);
 			w.doc.setTextColor(TEXT_COLOR[0], TEXT_COLOR[1], TEXT_COLOR[2]);
-			w.doc.text(`${index}.`, markerX, w.y + size * 0.95);
+			w.doc.text(`${index}.`, rtl ? effMarkerX + LIST_INDENT : effMarkerX, w.y + size * 0.95, rtl ? { align: "right" } : undefined);
 		} else {
 			w.applyFont({ bold: true }, size);
 			w.doc.setTextColor(TEXT_COLOR[0], TEXT_COLOR[1], TEXT_COLOR[2]);
-			w.doc.text("•", markerX + 3, w.y + size * 0.95);
+			w.doc.text("•", rtl ? effMarkerX + LIST_INDENT : effMarkerX + 3, w.y + size * 0.95, rtl ? { align: "right" } : undefined);
 		}
 
 		if (lines.length > 0) {
+			// drawLines mirrors the block for RTL lines, so passing
+			// textX (whose mirror right edge excludes the marker
+			// column) is correct for both directions.
 			w.drawLines(lines, { x: textX, size, bars: this.barsFor(ctx) });
 		} else {
 			w.y += lineHeight;
@@ -862,7 +1058,11 @@ export class NoteRenderer {
 				w.ensureRoom(lineHeight);
 				w.doc.setFillColor(245, 245, 245);
 				w.doc.rect(bgX, w.y, bgW, lineHeight, "F");
-				w.drawLineAt(line, bgX + textXPad, w.y, size, lineHeight, TEXT_COLOR);
+				const lineText = line.parts.map((p) => p.text).join("");
+				const lineX = isRtlText(lineText)
+					? bgX + bgW - textXPad - line.width
+					: bgX + textXPad;
+				w.drawLineAt(line, lineX, w.y, size, lineHeight, TEXT_COLOR);
 				w.y += lineHeight;
 			}
 		}
@@ -922,6 +1122,12 @@ export class NoteRenderer {
 		if (ncols === 0) return;
 		const colW = (w.usableW - ctx.indent) / ncols;
 		const x0 = w.margin + ctx.indent;
+		// Predominantly Arabic tables mirror column order (first column
+		// at the right), matching how Arabic documents are read.
+		const tableText = Array.from(el.querySelectorAll("td, th"))
+			.map((c) => c.textContent ?? "")
+			.join(" ");
+		const tableRtl = isRtlText(tableText);
 
 		w.space(4);
 		for (const row of rows) {
@@ -957,12 +1163,19 @@ export class NoteRenderer {
 				w.doc.setDrawColor(180, 180, 180);
 				w.doc.setLineWidth(0.5);
 				for (let i = 0; i < cells.length; i++) {
-					w.doc.rect(x0 + i * colW, w.y, colW, segH, "S");
+					const colX = tableRtl
+						? x0 + (ncols - 1 - i) * colW
+						: x0 + i * colW;
+					w.doc.rect(colX, w.y, colW, segH, "S");
 					let ly = w.y + pad;
 					for (const line of cellLines[i].slice(offset, offset + count)) {
+						const cellText = line.parts.map((p) => p.text).join("");
+						const cellX = isRtlText(cellText)
+							? colX + colW - pad - line.width
+							: colX + pad;
 						w.drawLineAt(
 							line,
-							x0 + i * colW + pad,
+							cellX,
 							ly,
 							size,
 							lineHeight,

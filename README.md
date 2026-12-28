@@ -1,60 +1,247 @@
-# Mobile Explorer
+# Mobile Explorer (فورك عبدالرحمن)
 
-Replace the default Obsidian file explorer with an Apple Notes-style drill-down navigator. Tap a folder to push into it, swipe or tap back to return. Works on both mobile and desktop.
+> الملف الوحيد للتوثيق: اللي اتعمل، واللي باقي، والتسليم. آخر تحديث 28 ديسمبر 2026.
 
-## Screenshots
 
-Mobile 
----
-![Mobile](assets/mobile.png) 
+إضافة Obsidian بتحل محل مستكشف الملفات الأصلي (Files) بمستكشف تنقّل بأسلوب Apple Notes: تدوس على مجلد تدخل جواه، وترجع بزرار الرجوع أو بالسحب يمين.
 
-Desktop
----
-![Desktop](assets/desktop.png)
+- **الريبو:** `Geno12415/obsidian-mobile-explorer` — فورك عام من `marcpanu/obsidian-mobile-explorer` (ترخيص MIT)، اتعمل 28 ديسمبر 2026.
+- **آخر إصدار:** 1.0.36 · `minAppVersion` 1.8.7 · plugin id `mobile-explorer`.
+- **الجهاز المستهدف:** التليفون (أندرويد).
 
-## Features
+## الهدف
 
-- **Drill-down navigation** — tap a folder to push into it, back button or swipe to return
-- **Grouped sections** — folders and notes displayed in separate card groups
-- **File metadata** — notes show relative modification dates (Today, Yesterday, Jan 4, etc.)
-- **Item counts** — folder and note counts in the header, child counts on each folder
-- **Native context menu** — right-click (desktop) or long press (mobile) for the full Obsidian file menu
-- **Print notes** — "Print note" in the context menu (and command palette). On desktop it opens the system print dialog; on mobile it renders the note to a formatted PDF and opens the native share sheet, where you can print (AirPrint or a printer app), save to Files, or share it
-- **Swipe-back gesture** — swipe right to navigate to the parent folder on mobile
-- **Slide animations** — iOS-style push/pop transitions between folders
-- **Responsive sizing** — compact layout on desktop, touch-optimized on mobile
-- **Per-device home folder** — pick which folder the explorer treats as its top level on each device (for example `Work` on a work machine, the vault root on a personal one). The Home button, Recents, and the back button all follow it. Defaults to the vault root
+الإضافة تاخد **كل ميزة في Files الأصلي** — بس على التليفون. أي ميزة ديسكتوب بس (اختصارات كيبورد، Ctrl/Cmd) مش محسوبة، ولازم يبقى لها بديل باللمس. المشروع يخلص لما كل ميزة في الأصل تبقى موجودة أو عليها قرار صريح إنها مش هتتعمل. (المقارنة في قسم "مقارنة بـ Files الأصلي")
 
-## Installation
+## الميزات
 
-### From Obsidian community plugins
+### من الأصل (Marc Panu)
+- تنقّل drill-down، وسحب يمين للرجوع، وأنيميشن دخول وخروج.
+- المجلدات والنوت في مجموعتين منفصلتين، مع تاريخ التعديل وعدد العناصر.
+- قايمة Obsidian الأصلية بالضغطة الطويلة.
+- سحب وإفلات (باللمس كمان)، تحديد متعدد، إعادة تسمية في مكانها، نوتة/مجلد جديد.
+- طباعة النوتة (PDF ومشاركة على التليفون).
+- مجلد رئيسي لكل جهاز، و3 اختصارات في الهيدر، ومدخل Recents.
 
-Search for "Mobile Explorer" in Settings > Community plugins > Browse.
+### مضاف في الفورك
+- **1.0.33:** زرار ترتيب (اسم / تعديل / إنشاء، تصاعدي وتنازلي؛ المجلدات دايمًا بالاسم) · Auto-reveal (مقفول افتراضيًا) · في قايمة المجلد: Canvas جديد، Base جديد، تكرار، نقل إلى، بحث جوه المجلد، نسخ المسار · وضع تحديد باللمس مع Move to و Delete · إصلاح السحب بالضغطة الطويلة · Delete واحدة بدل اتنين.
+- **1.0.34:** شبح السحب بقى فوق الشريط الجانبي.
+- **1.0.35:** هيدر واحد على التليفون؛ عنوان الجذر بيفتح مبدّل الـvaults.
+- **1.0.36:** إعداد Show recents (إخفاء مدخل Recents من الجذر) · إصلاح الهيدر الواحد على شكل Obsidian الجديد للتليفون (العثور على الدرج في الشريط الجانبي الجديد للموبايل وإعادة الرسم مرة واحدة عند الظهور).
 
-### With BRAT (beta testing)
+## التركيب
 
-1. Install [BRAT](https://github.com/TfTHacker/obsidian42-brat) from community plugins
-2. In BRAT settings, add beta plugin: `marcpanu/obsidian-mobile-explorer`
+1. نزّل BRAT من الإضافات المجتمعية.
+2. في BRAT: Add beta plugin → `Geno12415/obsidian-mobile-explorer`.
+3. بعد أي تحديث: اقفل Obsidian خالص من التطبيقات الأخيرة وافتحه تاني، وإلا الكود القديم يفضل شغال.
 
-### Manual
+## الاستخدام
 
-Copy `main.js`, `manifest.json`, and `styles.css` into your vault at `.obsidian/plugins/mobile-explorer/`.
+- **ضغطة طويلة** على عنصر: الصف يترفع. حرّك صباعك = سحب لمجلد. ارفع من غير ما تتحرك = القايمة.
+- **زرار الترتيب** في الهيدر: نوع الترتيب، و Auto-reveal.
+- **Select** في القايمة: تحديد كذا عنصر ثم Move to أو Delete.
+- **الإعدادات:** المجلد الرئيسي، Show recents، Auto-reveal، الاختصارات.
+- **الأوامر:** Open · Reveal active file · Toggle auto-reveal active file · Print current note.
 
-## Settings
+## بنية المشروع
 
-- **Home folder** — the folder the explorer treats as its top level: the Home button jumps there, the Recents entry (and the files it lists) is scoped to it, and the back button and swipe-back stop there. Folders outside the home folder (reached via a shortcut or "Reveal active file") can still be navigated up to the vault root, and if you step down into the home folder from its parent you can step back out. On startup the explorer opens at the active note's folder, or at home when no note is open. It is saved on the current device only (not in the synced plugin settings), so a vault shared across devices can have a different home on each one. Leave it at **Vault root** for the default behaviour. If the folder is renamed the setting follows it; if it is deleted the explorer falls back to the vault root.
-- **Shortcut buttons** — up to three folder shortcuts shown in the header bar, each with its own icon.
+```
+src/main.ts      # الإضافة، الإعدادات، الأوامر
+src/view.ts      # واجهة المستكشف (التنقل، السحب، القوائم، الترتيب، التحديد)
+src/print.ts     # الطباعة و PDF
+styles.css
+main.js          # ناتج البناء (npm run build)
+.github/workflows/release.yml   # أي push على main = إصدار جديد برقم patch
+docs/            # التوثيق ده
+```
 
-## Printing
+## طريقة الشغل
 
-Obsidian mobile has no built-in print or PDF export, and the system share sheet only receives the raw markdown file (no print option). This plugin adds one:
+- كل التغييرات بتتجمع وتتسجل في قسم "اللي باقي".
+- الدمج في `main` بس لما عبدالرحمن يقول "نزّل" — الدمج بيعمل الإصدار تلقائي.
+- ماحدش يغيّر رقم الإصدار بإيده.
+- إضافة ميزة ناقصة: تمام. تغيير أو شيل ميزة موجودة: لازم يتسأل الأول.
 
-- **Mobile** — long-press a note > **Print note**. The note is rendered and converted to a paginated PDF (headings, lists, checkboxes, code blocks, quotes, callouts, tables, links, and vault images), then handed to the native share sheet. From there use **Print**, AirPrint, a printer app, or **Save to Files**. If the webview can't share files, the PDF is saved next to the note instead.
-- **Desktop** — right-click a note > **Print note** opens the system print dialog with the rendered note.
-- Also available as the **Print current note** command, and in Obsidian's own file menus.
+## مخاطرة معروفة
 
-The mobile PDF uses the standard PDF fonts, which cover Latin scripts plus common typographic symbols; emoji and CJK characters are omitted. Diagrams (Mermaid) and math blocks are not included.
+الفورك بنفس الـid بتاع الأصل. لو صاحب الأصل نزّل رقم أعلى، Obsidian ممكن يستبدل الفورك بالنسخة الأصلية من غير ما يسأل.
 
-## License
+# اللي اتعمل
 
-[MIT](LICENSE)
+## سجل الإصدارات
+
+### 1.0.36 — 2026-12-28
+- إعداد Show recents (إخفاء مدخل Recents من الجذر).
+- إصلاح الهيدر الواحد على شكل Obsidian الجديد للتليفون (العثور على الدرج في الشريط الجانبي الجديد للموبايل وإعادة الرسم مرة واحدة عند الظهور).
+
+### 1.0.35 — 2026-12-28
+- هيدر واحد على التليفون؛ عنوان الجذر يفتح مبدّل الـvaults.
+
+### 1.0.34 — 2026-12-28
+- شبح السحب فوق الشريط الجانبي.
+
+### 1.0.33 — 2026-12-28 (أول إصدار للفورك)
+- زرار الترتيب، Auto-reveal، إضافات قايمة المجلد، وضع التحديد باللمس.
+- إصلاح السحب بالضغطة الطويلة، و Delete واحدة.
+- التوثيق اتنقل لـ docs/.
+
+### 1.0.32 وقبلها
+- إصدارات Marc Panu الأصلية (آخرها: مجلد رئيسي لكل جهاز).
+
+## مقارنة بـ Files الأصلي
+
+المرجع: https://help.obsidian.md/plugins/file-explorer (Files مقفول المصدر). الهدف التليفون.
+
+| ميزة Files الأصلي | الحالة | ملاحظة |
+|---|---|---|
+| تصفح المجلدات | ✅ أصلي | drill-down بدل الشجرة |
+| نوتة / مجلد جديد | ✅ أصلي | |
+| Canvas / Base جديد | ✅ 1.0.33 | من قايمة المجلد |
+| إعادة تسمية | ✅ أصلي | في مكانها |
+| حذف | ✅ أصلي + إصلاح 1.0.33 | Delete واحدة |
+| نقل بالسحب | ✅ أصلي + إصلاح 1.0.33/34 | باللمس |
+| Move to | ✅ 1.0.33 | فردي ومن وضع التحديد |
+| تحديد متعدد | ✅ 1.0.33 | وضع Select باللمس |
+| تكرار مجلد | ✅ 1.0.33 | |
+| بحث جوه المجلد | ✅ 1.0.33 | |
+| نسخ المسار | ✅ 1.0.33 | |
+| تغيير الترتيب (6 خيارات) | ✅ 1.0.33 | |
+| Auto-reveal / Reveal active file | ✅ 1.0.33 | |
+| قايمة الملف الأصلية | ✅ أصلي | |
+| فتح/قفل كل المجلدات | ⛔ مش هتتعمل | قرار عبدالرحمن — مالهاش معنى مع drill-down |
+| اختصارات الكيبورد و Ctrl/Cmd | ⛔ مش محسوبة | ديسكتوب بس |
+
+## القرارات
+
+### 2026-12-28 · فورك عام بدل ريبو خاص
+الكود في فورك `Geno12415/obsidian-mobile-explorer`. الريبو الخاص القديم `Geno12415/mobile-explorer` اتمسح بطلبه. ملفات درايف طلعت مطابقة لإصدار 1.0.32 الأصلي (الكلام عن كود Editing Toolbar كان غلط).
+
+### 2026-12-28 · التليفون أولًا
+الهدف أندرويد. ميزات الديسكتوب بس مش محسوبة، ولازم بديل باللمس.
+
+### 2026-12-28 · مفيش تغيير للموجود من غير إذن
+إضافة الناقص مسموح؛ تعديل أو شيل ميزة موجودة لازم يتسأل الأول.
+
+### 2026-12-28 · فتح/قفل كل المجلدات: مش هتتعمل
+قراره.
+
+### 2026-12-28 · تجميع الشغل قبل الإصدار
+الشغل بيتجمع قبل الإصدار، والإصدار بس لما يقول. (بدل "إصدار مع كل تغيير")
+
+### 2026-12-28 · الضغطة الطويلة
+ترفع الصف؛ حركة = سحب؛ رفع من غير حركة = قايمة. وقايمة النظام بتتجاهل 1.5 ثانية بعد اللمس.
+
+## البنية التقنية
+
+### المكونات
+| الملف | المسؤولية |
+|---|---|
+| `src/main.ts` | تسجيل الـview، الإعدادات (data.json)، المجلد الرئيسي (localStorage)، الأوامر، Auto-reveal |
+| `src/view.ts` | الرسم والتنقل، السحب باللمس والماوس، الضغطة الطويلة والقايمة، الترتيب، وضع التحديد، الهيدر الواحد على التليفون |
+| `src/print.ts` | تحويل النوتة لـ PDF ومشاركتها |
+| `styles.css` | الشكل |
+
+### مسار البيانات
+- بيقرا الملفات من `app.vault` ويرسم محتوى المجلد الحالي بس.
+- النقل بـ `app.fileManager.renameFile`، والحذف عن طريق Obsidian.
+- الهيدر الواحد: IntersectionObserver يحط class `mobile-explorer-owns-header` لما المستكشف ظاهر، فيستخبى `.workspace-drawer-header`.
+
+### الإصدار
+`release.yml` على كل push لـ `main`: lint ← رفع رقم الـpatch ← build ← tag و release على GitHub. commit فيه `[skip ci]` مايعملش إصدار (للتوثيق بس).
+
+### قيود
+- نفس الـid `mobile-explorer`.
+- لازم يشتغل على التليفون (`isDesktopOnly: false`).
+
+## البيانات والإعدادات
+
+### الإعدادات (data.json جوه مجلد الإضافة، بتتزامن)
+| المفتاح | الافتراضي | المعنى |
+|---|---|---|
+| `shortcuts` | [] | لحد 3 اختصارات (مجلد + أيقونة) |
+| `sortOrder` | alphabetical | نوع الترتيب |
+| `autoReveal` | false | يتبع النوتة المفتوحة |
+| `showRecents` | true | مدخل Recents |
+
+### على الجهاز بس (localStorage)
+- `mobile-explorer-home-folder`: المجلد الرئيسي لكل جهاز.
+
+### قواعد
+- مفيش بيانات مستخدم ولا مفاتيح في الريبو.
+
+# اللي باقي
+
+## لسه ماتجربش على التليفون
+
+بعد كل تحديث من BRAT: اقفل Obsidian خالص من التطبيقات الأخيرة وافتحه.
+آخر نسخة مؤكدة على الجهاز: 1.0.33. واللقطة الحالية بتوضح إن الهيدر الواحد مش شغال في النسخة المصوّرة: هيدر Obsidian الأصلي ظاهر فوق وهيدر الإضافة تحته مكرر الاسم — عشان كده بند الهيدر ده لسه في القايمة.
+
+### قايمة اختبار 1.0.36
+- [ ] زرار الترتيب: جرّب الـ6 خيارات (الاسم، التعديل، الإنشاء × تصاعدي/تنازلي) — المجلدات تفضل بالاسم.
+- [ ] Auto-reveal: شغّله، افتح نوتة من البحث، المستكشف يروح لمجلدها ويعلّمها.
+- [ ] ضغطة طويلة على نوتة ثم حرّك = سحب لمجلد (من غير ما القايمة تظهر).
+- [ ] ضغطة طويلة وارفع من غير حركة = القايمة.
+- [ ] شبح السحب ظاهر فوق الشريط الجانبي.
+- [ ] القايمة فيها Delete واحدة بس.
+- [ ] قايمة المجلد: New canvas · New base · Duplicate · Move folder to · Search in folder · Copy path.
+- [ ] Select: حدّد كذا نوتة ← Move to ← اختار مجلد.
+- [ ] Select: حدّد كذا نوتة ← Delete.
+- [ ] الهيدر الواحد: هيدر Obsidian اللي فوق يختفي، وعنوان الجذر فيه ⌃⌄ ويفتح تبديل الـvault.
+- [ ] Show recents: اقفله من الإعدادات، مدخل Recents يختفي من الجذر.
+
+## أفكار مستنية اختيارك
+
+- ميزات من File Tree Alternative (الجدول في آخر الملف) — مستني تختار الأرقام.
+
+# التسليم (Handoff)
+
+آخر تحديث: 28 ديسمبر 2026.
+
+### الوضع
+- آخر إصدار 1.0.36 على `main` (Show recents وإصلاح الهيدر الواحد نزلوا فيه؛ مفيش فرع `next` على الريموت دلوقتي).
+- آخر نسخة مؤكدة على الجهاز: 1.0.33.
+
+### مستني تأكيد على الجهاز
+- بنود قايمة اختبار 1.0.36 في قسم "اللي باقي" (11 بند).
+- ملحوظة: اللقطة الحالية بتوضح إن الهيدر الواحد مش شغال في النسخة المصوّرة (هيدر Obsidian الأصلي فوق وهيدر الإضافة تحته مكرر الاسم)، فالبند ده محتاج تأكيد بعد تحديث 1.0.36.
+
+### الخطوة الجاية
+- تحديث التليفون من BRAT وقفل Obsidian خالص وفتحه، وتجربة قايمة اختبار 1.0.36.
+- تجميع أفكاره الجديدة في قسم "اللي باقي"، والإصدار لما يقول.
+
+### التحقق
+1. حدّث من BRAT واقفل Obsidian خالص وافتحه.
+2. جرّب: الترتيب، الضغطة الطويلة (سحب وقايمة)، Select و Move to، قايمة المجلد.
+
+### اختبار محلي
+jsdom مع obsidian متزيّف بيرسم الـview. انسخ `main.js` لمجلد مش `type: module` الأول.
+
+## قواعد ثابتة (instincts)
+
+- **كل ميزة في الأصل:** ماحدش يقول الشغل خلص غير لما كل ميزة في Files تبقى موجودة أو عليها قرار إنها مش هتتعمل.
+- **جرّب على التليفون:** فكّر باللمس مش الماوس، والميزة ماتتقفلش غير لما تتجرب على التليفون بعد قفل Obsidian وفتحه.
+
+## تقرير فحص File Tree Alternative والمقارنة
+
+- الريبو: ozntel/file-tree-alternative · الإصدار 2.6.7 · آخر commit 23 ديسمبر 2026 · ترخيص MIT (ممكن ناخد منه مع ذكر المصدر).
+- مكتوب React + Recoil (~4,600 سطر)؛ Mobile Explorer كود عادي من غير React، فبناخد المنطق مش المكونات.
+- الضغطة الطويلة عندهم: 300ms، سماحية حركة 10px، اهتزاز 10ms (`src/hooks/useLongPress.tsx`).
+
+### ميزات عندهم ومش عندنا (مرشحة)
+| # | الميزة | ملفهم | تنفع للتليفون؟ |
+|---|---|---|---|
+| 1 | معاينة النوتة: أول سطور + صورة مصغرة + تاجات + aliases + خاصية من الـYAML | utils/previewCache.ts | أيوه |
+| 2 | فلتر بحث جوه القايمة (AND / OR / NOT / fuzzy / all: / tag:) | utils/searchQuery.ts | أيوه |
+| 3 | تثبيت نوتة فوق (Pin to top) | recoil/pluginState.ts | أيوه |
+| 4 | عرض نوت المجلدات الفرعية في القايمة (زرار تبديل) | MainView | أيوه |
+| 5 | Folder notes (نوتة لكل مجلد) | FolderView | أيوه |
+| 6 | إخفاء المرفقات / امتدادات / مجلدات مستبعدة | settings.ts | أيوه |
+| 7 | العدّاد: نوت بس أو كل الملفات أو إخفاؤه | settings.ts | أيوه |
+| 8 | أيقونات مخصصة للمجلدات | utils/icons.tsx | أيوه |
+| 9 | ترتيب بحجم الملف؛ ترتيب المجلدات بعدد العناصر | Utils.ts | أيوه |
+| 10 | Select all + Pin في شريط التحديد | MainView | أيوه |
+| 11 | مكان الحذف (نهائي / سلة Obsidian / سلة النظام) | settings.ts | أيوه |
+| 12 | نوتة جديدة: اسم الملف كـ H1، وتاريخ الإنشاء في YAML | utils/newFile.ts | أيوه |
+| 13 | Focus على مجلد | FolderView | موجودة فعلياً (drill-down + المجلد الرئيسي) |
+| 14 | توسيع/طي الكل | — | مش هتتعمل (قرارك) |
+| 15 | معاينة بالـhover + Ctrl، Alt/Shift للتحديد | — | ديسكتوب بس |
