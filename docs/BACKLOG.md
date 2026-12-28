@@ -8,7 +8,7 @@ Changes collect on branch `next` and ship together in one release when Abdelrahm
 - Fix: single header on mobile didn't work on his phone (1.0.35, Obsidian's new mobile sidebar). Now finds the outer drawer, redraws when shown, opens the vault picker via select.showPicker / click / openVaultChooser.
 
 ## Ideas / requests waiting
-- (none yet)
+- Candidates from File Tree Alternative (MIT, ozntel) — waiting for his pick; see docs/FTA-ANALYSIS.md.
 
 ## Released so far
 - 1.0.33: sort order, auto-reveal, folder menu items, touch selection mode, long-press drag fix, single Delete.
