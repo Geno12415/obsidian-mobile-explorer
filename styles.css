@@ -519,6 +519,11 @@ body.mobile-explorer-drawer-header-hidden .workspace-drawer-vault-switcher,
 body.mobile-explorer-drawer-header-hidden .workspace-drawer-header-switcher {
 	display: none !important;
 }
+/* 1.0.48: same body-class hide for the vault-profile node on builds
+   that mount the vault name there instead of the drawer header. */
+body.mobile-explorer-drawer-header-hidden .workspace-sidedock-vault-profile {
+	display: none !important;
+}
 
 .is-mobile .mobile-explorer-hide-drawer-header {
 	display: none !important;
