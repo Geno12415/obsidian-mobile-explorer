@@ -12,7 +12,9 @@ import {
 	setTooltip,
 } from "obsidian";
 import type MobileExplorerPlugin from "./main";
-import type { SortOrder } from "./main";
+import { isPathAtOrUnder, sortEntries, type SortOrder } from "./pins";
+
+export { isPathAtOrUnder };
 
 const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
 	{ order: "alphabetical", label: "File name (A to Z)" },
@@ -46,10 +48,6 @@ class FolderSuggestModal extends FuzzySuggestModal<TFolder> {
 
 export const VIEW_TYPE = "mobile-explorer";
 
-/** Whether `path` is `ancestor` itself or lies somewhere beneath it. */
-export function isPathAtOrUnder(path: string, ancestor: string): boolean {
-	return path === ancestor || path.startsWith(ancestor + "/");
-}
 
 // History entry marking the Recents view. NUL can never appear in a vault
 // path, so it can't collide with a real folder.
@@ -1781,6 +1779,7 @@ export class MobileExplorerView extends ItemView {
 			cls: "mobile-explorer-item-meta",
 			text: metaParts.join("  ·  "),
 		});
+		this.renderPinMarker(item, file);
 
 		item.addEventListener("click", () => this.openFile(file));
 		this.addContextMenu(item, file);
@@ -1977,6 +1976,11 @@ export class MobileExplorerView extends ItemView {
 		return item;
 	}
 
+	private renderPinMarker(item: HTMLElement, file: TFile) {
+		if (!this.plugin.isPinned(file.path)) return;
+		setIcon(item.createDiv("mobile-explorer-item-pin"), "pin");
+	}
+
 	private renderFileItem(container: HTMLElement, file: TFile): HTMLElement {
 		const item = container.createDiv({
 			cls: "mobile-explorer-item is-file",
@@ -1987,11 +1991,7 @@ export class MobileExplorerView extends ItemView {
 
 		const content = item.createDiv("mobile-explorer-item-content");
 		content.createDiv({ cls: "mobile-explorer-item-name", text: file.basename });
-		if (this.plugin.isPinned(file.path)) {
-			item.addClass("is-pinned");
-			const pin = item.createDiv("mobile-explorer-item-pin");
-			setIcon(pin, "pin");
-		}
+		this.renderPinMarker(item, file);
 
 		const metaParts: string[] = [];
 		metaParts.push(this.formatDate(file.stat.mtime));
@@ -2382,7 +2382,7 @@ export class MobileExplorerView extends ItemView {
 					.setTitle(pinned ? "Unpin" : "Pin to top")
 					.setIcon(pinned ? "lucide-pin-off" : "lucide-pin")
 					.setSection("action")
-					.onClick(() => void this.plugin.setPinned([file.path], !pinned))
+					.onClick(() => void this.plugin.setPinned(file.path, !pinned))
 			);
 			menu.addItem((item) =>
 				item
@@ -2964,37 +2964,15 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	private getSortedChildren(folder: TFolder): TAbstractFile[] {
+		const entries = folder.children.map((file) => ({
+			file,
+			path: file.path,
+			name: file.name,
+			isFolder: file instanceof TFolder,
+			mtime: file instanceof TFile ? file.stat.mtime : 0,
+			ctime: file instanceof TFile ? file.stat.ctime : 0,
+		}));
 		const order = this.plugin.settings.sortOrder ?? "alphabetical";
-		const byName = (a: TAbstractFile, b: TAbstractFile) =>
-			a.name.localeCompare(b.name);
-		return [...folder.children].sort((a, b) => {
-			const aIsFolder = a instanceof TFolder;
-			const bIsFolder = b instanceof TFolder;
-			if (aIsFolder && !bIsFolder) return -1;
-			if (!aIsFolder && bIsFolder) return 1;
-			// Pinned notes come first inside their folder (#2), then the
-			// chosen order applies within pinned and within unpinned.
-			if (!aIsFolder && !bIsFolder) {
-				const ap = this.plugin.isPinned(a.path);
-				const bp = this.plugin.isPinned(b.path);
-				if (ap !== bp) return ap ? -1 : 1;
-			}
-			// Folders have no times of their own, so like the core File
-			// explorer they stay sorted by name (reversed for Z to A).
-			if (order === "alphabeticalReverse") return byName(b, a);
-			if (!(a instanceof TFile) || !(b instanceof TFile)) return byName(a, b);
-			switch (order) {
-				case "byModifiedTime":
-					return b.stat.mtime - a.stat.mtime || byName(a, b);
-				case "byModifiedTimeReverse":
-					return a.stat.mtime - b.stat.mtime || byName(a, b);
-				case "byCreatedTime":
-					return b.stat.ctime - a.stat.ctime || byName(a, b);
-				case "byCreatedTimeReverse":
-					return a.stat.ctime - b.stat.ctime || byName(a, b);
-				default:
-					return byName(a, b);
-			}
-		});
+		return sortEntries(entries, order, this.plugin.pinnedSet()).map((e) => e.file);
 	}
 }

@@ -10,7 +10,8 @@ import {
 	Vault,
 	setIcon,
 } from "obsidian";
-import { MobileExplorerView, VIEW_TYPE, isPathAtOrUnder } from "./view";
+import { MobileExplorerView, VIEW_TYPE } from "./view";
+import { isPathAtOrUnder, prunePins, rebasePath, rebasePins, type SortOrder } from "./pins";
 import { printNote } from "./print";
 
 interface Shortcut {
@@ -18,13 +19,7 @@ interface Shortcut {
 	icon: string;
 }
 
-export type SortOrder =
-	| "alphabetical"
-	| "alphabeticalReverse"
-	| "byModifiedTime"
-	| "byModifiedTimeReverse"
-	| "byCreatedTime"
-	| "byCreatedTimeReverse";
+export type { SortOrder } from "./pins";
 
 interface MobileExplorerSettings {
 	shortcuts: Shortcut[];
@@ -174,28 +169,15 @@ export default class MobileExplorerPlugin extends Plugin {
 		};
 		this.registerEvent(this.app.vault.on("delete", onHomeExistenceChanged));
 
-		// Pins follow renames and moves, and drop deleted notes (#2).
+		// Pins follow renames and moves, and drop deleted notes (Pin to top).
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
-				const pins = this.settings.pinned;
-				if (pins.length === 0) return;
-				const next = pins.map((p) =>
-					isPathAtOrUnder(p, oldPath) ? file.path + p.slice(oldPath.length) : p
-				);
-				if (next.some((p, i) => p !== pins[i])) {
-					this.settings.pinned = next;
-					void this.saveData(this.settings);
-				}
+				void this.persistPins(rebasePins(this.settings.pinned, oldPath, file.path));
 			})
 		);
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
-				const pins = this.settings.pinned;
-				const next = pins.filter((p) => !isPathAtOrUnder(p, file.path));
-				if (next.length !== pins.length) {
-					this.settings.pinned = next;
-					void this.saveData(this.settings);
-				}
+				void this.persistPins(prunePins(this.settings.pinned, file.path));
 			})
 		);
 
@@ -208,7 +190,7 @@ export default class MobileExplorerPlugin extends Plugin {
 				const home = this.getHomeFolderPath();
 				if (isPathAtOrUnder(home, oldPath)) {
 					this.setHomeFolderPath(
-						file.path + home.slice(oldPath.length),
+						rebasePath(home, oldPath, file.path),
 						false
 					);
 				} else {
@@ -280,15 +262,32 @@ export default class MobileExplorerPlugin extends Plugin {
 		return this.settings.pinned.includes(path);
 	}
 
-	/** Pin or unpin notes (#2). Pins are per folder: a pinned note sorts first inside its own folder. */
-	async setPinned(paths: string[], pin: boolean) {
-		const set = new Set(this.settings.pinned);
-		for (const p of paths) {
-			if (pin) set.add(p);
-			else set.delete(p);
+	pinnedSet(): ReadonlySet<string> {
+		return new Set(this.settings.pinned);
+	}
+
+	/** Pin or unpin a note. A pinned note sorts first among the notes of its own folder. */
+	async setPinned(path: string, pin: boolean) {
+		const rest = this.settings.pinned.filter((p) => p !== path);
+		await this.persistPins(pin ? [...rest, path] : rest);
+	}
+
+	/** Save a new pin list (no-op when unchanged) and redraw the views. */
+	private async persistPins(next: string[]) {
+		if (next === this.settings.pinned) return;
+		this.settings.pinned = next;
+		try {
+			await this.saveData(this.settings);
+		} catch (e) {
+			console.error("Mobile Explorer: could not save pins", e);
 		}
-		this.settings.pinned = [...set];
-		await this.saveSettings();
+		for (const view of this.getViews()) view.onSortChanged();
+	}
+
+	/** data.json changed on disk (for example a pin synced from another device). */
+	async onExternalSettingsChange() {
+		await this.loadSettings();
+		this.refreshViews();
 	}
 
 	async setSortOrder(order: SortOrder) {

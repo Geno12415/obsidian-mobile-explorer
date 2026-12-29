@@ -580,3 +580,7 @@ body.mobile-explorer-drawer-header-hidden .workspace-sidedock-vault-profile {
 	width: 16px;
 	height: 16px;
 }
+body:not(.is-mobile) .mobile-explorer-item-pin svg {
+	width: 14px;
+	height: 14px;
+}
