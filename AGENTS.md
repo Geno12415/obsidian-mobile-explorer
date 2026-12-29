@@ -42,6 +42,23 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - `npm run build`, `npm run lint` (eslint-plugin-obsidianmd).
 - A jsdom render test with a mocked `obsidian` module can render the view; copy `main.js` to a folder that is not `"type": "module"` first.
 
+### 0.7 Agent skills (mattpocock/skills, vendored)
+Skills live in `.agents/skills/` (MIT, from github.com/mattpocock/skills @558baad; license in `.agents/skills/LICENSE-mattpocock`): `wayfinder`, `to-tickets`, `triage`, `implement`, `tdd`, `diagnosing-bugs`, `code-review`, `handoff`, `grill-me`, `setup-matt-pocock-skills`.
+- **Tickets block each other.** Use GitHub's native "blocked by" links. Never start a ticket while any blocker is open. Work the frontier: open tickets with zero open blockers.
+- Big fuzzy efforts: `wayfinder` (map issue labelled `wayfinder:map`, decision tickets as sub-issues). Plans into build tickets: `to-tickets` (sub-issues of the batch issue, each with blocked-by edges, shown to the owner before publishing).
+- New bugs or requests: `triage`. Hard device bugs: `diagnosing-bugs` (evidence first). End of session: `handoff`, but write it into `docs/README.md` Handoff, not a new file.
+
+## Agent skills
+
+### Issue tracker
+GitHub Issues on Geno12415/obsidian-mobile-explorer (never upstream). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+Default roles, except `wontfix` = `wont-do`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+Single-context; the project doc is `docs/README.md`. See `docs/agents/domain.md`.
+
 ---
 
 # Generic Obsidian plugin engineering instructions (Parts 1-6)
