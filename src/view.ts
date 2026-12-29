@@ -469,6 +469,21 @@ export class MobileExplorerView extends ItemView {
 		);
 	}
 
+	/** The document this view renders in (the sidebar WebView on Android 1.16+). */
+	private viewDoc(): Document {
+		return this.containerEl.ownerDocument;
+	}
+
+	/** Size of `doc`'s viewport: the visual viewport (what touch coordinates use) first. */
+	private viewportSize(doc: Document): { vw: number; vh: number } {
+		const win = doc.defaultView ?? activeWindow;
+		const visual = win.visualViewport;
+		return {
+			vw: visual?.width || doc.documentElement.clientWidth || win.innerWidth,
+			vh: visual?.height || doc.documentElement.clientHeight || win.innerHeight,
+		};
+	}
+
 	/**
 	 * Hide/show one header node (1.0.50): class for older builds plus
 	 * an inline display:none, which works even when our
@@ -2694,7 +2709,7 @@ export class MobileExplorerView extends ItemView {
 		// activeDocument is the main window's: a ghost appended there
 		// is painted under the whole sidebar WebView (z-index cannot
 		// cross WebViews), visible only past the sidebar's edge.
-		const doc = this.containerEl.ownerDocument;
+		const doc = this.viewDoc();
 		this.touchGhostEl = doc.body.createDiv({
 			cls: "mobile-explorer-drag-ghost",
 			text: paths.length > 1 ? `${paths.length} items` : name,
@@ -2706,9 +2721,7 @@ export class MobileExplorerView extends ItemView {
 		// screenshot shows the text clipped inside a too-narrow box
 		// pinned to the right edge, i.e. the live offsetWidth read
 		// during the move was far smaller than the final box.
-		const vw =
-			doc.documentElement.clientWidth ||
-			(doc.defaultView ?? window).innerWidth;
+		const { vw } = this.viewportSize(doc);
 		const naturalWidth = this.touchGhostEl.offsetWidth;
 		const width = Math.max(
 			1,
@@ -2716,6 +2729,9 @@ export class MobileExplorerView extends ItemView {
 		);
 		this.touchGhostEl.setCssStyles({
 			width: `${width}px`,
+			// Inline too, in case styles.css is missing in this document.
+			position: "fixed",
+			pointerEvents: "none",
 			left: "0px",
 			top: "0px",
 			transform: "none",
@@ -2739,17 +2755,7 @@ export class MobileExplorerView extends ItemView {
 			// falling back to the layout viewport. Bottom edge sits
 			// a fixed gap above the finger, as in the working
 			// 1.0.37 form.
-			const doc = ghost.ownerDocument;
-			const win = doc.defaultView ?? window;
-			const visual = win.visualViewport;
-			const vw =
-				visual?.width ||
-				doc.documentElement.clientWidth ||
-				win.innerWidth;
-			const vh =
-				visual?.height ||
-				doc.documentElement.clientHeight ||
-				win.innerHeight;
+			const { vw, vh } = this.viewportSize(ghost.ownerDocument);
 			const gw = this.touchGhostWidth || ghost.offsetWidth;
 			const gh = this.touchGhostHeight || ghost.offsetHeight || 36;
 			const margin = 8;
@@ -2773,7 +2779,7 @@ export class MobileExplorerView extends ItemView {
 		// Find the innermost drop zone under the finger that accepts the drag.
 		let zone: HTMLElement | null = null;
 		// Same document as the list (the sidebar WebView on Android).
-		let node = this.containerEl.ownerDocument.elementFromPoint(x, y);
+		let node = this.viewDoc().elementFromPoint(x, y);
 		while (node) {
 			if (node.instanceOf(HTMLElement)) {
 				const opts = this.dropZones.get(node);
