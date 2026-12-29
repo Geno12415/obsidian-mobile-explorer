@@ -2689,7 +2689,13 @@ export class MobileExplorerView extends ItemView {
 		// Layering: plain body-level fixed box with max z-index —
 		// the proven 1.0.37 stacking. No top-layer promotion of any
 		// kind: 1.0.38 proved it breaks fixed positioning here.
-		this.touchGhostEl = activeDocument.body.createDiv({
+		// The ghost lives in the view's OWN document. On Obsidian
+		// 1.16+ Android the sidebar is a separate WebView, and
+		// activeDocument is the main window's: a ghost appended there
+		// is painted under the whole sidebar WebView (z-index cannot
+		// cross WebViews), visible only past the sidebar's edge.
+		const doc = this.containerEl.ownerDocument;
+		this.touchGhostEl = doc.body.createDiv({
 			cls: "mobile-explorer-drag-ghost",
 			text: paths.length > 1 ? `${paths.length} items` : name,
 		});
@@ -2701,8 +2707,8 @@ export class MobileExplorerView extends ItemView {
 		// pinned to the right edge, i.e. the live offsetWidth read
 		// during the move was far smaller than the final box.
 		const vw =
-			activeDocument.documentElement.clientWidth ||
-			window.innerWidth;
+			doc.documentElement.clientWidth ||
+			(doc.defaultView ?? window).innerWidth;
 		const naturalWidth = this.touchGhostEl.offsetWidth;
 		const width = Math.max(
 			1,
@@ -2733,15 +2739,17 @@ export class MobileExplorerView extends ItemView {
 			// falling back to the layout viewport. Bottom edge sits
 			// a fixed gap above the finger, as in the working
 			// 1.0.37 form.
-			const visual = activeDocument.defaultView?.visualViewport;
+			const doc = ghost.ownerDocument;
+			const win = doc.defaultView ?? window;
+			const visual = win.visualViewport;
 			const vw =
 				visual?.width ||
-				activeDocument.documentElement.clientWidth ||
-				window.innerWidth;
+				doc.documentElement.clientWidth ||
+				win.innerWidth;
 			const vh =
 				visual?.height ||
-				activeDocument.documentElement.clientHeight ||
-				window.innerHeight;
+				doc.documentElement.clientHeight ||
+				win.innerHeight;
 			const gw = this.touchGhostWidth || ghost.offsetWidth;
 			const gh = this.touchGhostHeight || ghost.offsetHeight || 36;
 			const margin = 8;
@@ -2764,7 +2772,8 @@ export class MobileExplorerView extends ItemView {
 
 		// Find the innermost drop zone under the finger that accepts the drag.
 		let zone: HTMLElement | null = null;
-		let node = activeDocument.elementFromPoint(x, y);
+		// Same document as the list (the sidebar WebView on Android).
+		let node = this.containerEl.ownerDocument.elementFromPoint(x, y);
 		while (node) {
 			if (node.instanceOf(HTMLElement)) {
 				const opts = this.dropZones.get(node);
