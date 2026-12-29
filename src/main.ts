@@ -118,6 +118,15 @@ export default class MobileExplorerPlugin extends Plugin {
 			callback: () => void this.revealActiveFile(),
 		});
 
+		// Read-only DOM snapshot for diagnosing the duplicate drawer
+		// header on device (1.0.49). Writes one text report per run to
+		// the vault root; never toggles classes or plugin state.
+		this.addCommand({
+			id: "header-diagnostic",
+			name: "Header diagnostic",
+			callback: () => void this.writeHeaderDiagnostic(),
+		});
+
 		this.addCommand({
 			id: "print-note",
 			name: "Print current note",
@@ -287,6 +296,36 @@ export default class MobileExplorerPlugin extends Plugin {
 		await leaf.loadIfDeferred();
 		if (leaf.view instanceof MobileExplorerView) leaf.view.revealFile(file);
 		void this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** Write the read-only header diagnostic report to the vault root. */
+	private async writeHeaderDiagnostic() {
+		const path = "mobile-explorer-header-diagnostic.txt";
+		const views = this.getViews();
+		const sections = views.map((view, index) =>
+			`--- leaf ${index + 1} of ${views.length} ---\n${view.buildHeaderDiagnosticReport()}`
+		);
+		const body =
+			sections.length > 0
+				? sections.join("\n")
+				: `Mobile Explorer header diagnostic (1.0.49, read-only)\n` +
+					`time=${new Date().toISOString()}\n` +
+					`pluginVersion=${this.manifest.version}\n` +
+					`noExplorerLeaves=0\n`;
+		try {
+			const existing = this.app.vault.getAbstractFileByPath(path);
+			if (existing instanceof TFile) {
+				await this.app.vault.modify(existing, body);
+			} else {
+				await this.app.vault.create(path, body);
+			}
+			new Notice(
+				`Header diagnostic saved: ${path} (${views.length} explorer leaf${views.length === 1 ? "" : "es"})`
+			);
+		} catch (error) {
+			console.error("Mobile Explorer: header diagnostic failed", error);
+			new Notice("Header diagnostic failed; see console");
+		}
 	}
 }
 
