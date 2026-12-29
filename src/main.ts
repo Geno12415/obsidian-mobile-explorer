@@ -19,8 +19,6 @@ interface Shortcut {
 	icon: string;
 }
 
-export type { SortOrder } from "./pins";
-
 interface MobileExplorerSettings {
 	shortcuts: Shortcut[];
 	// Same choices as the core File explorer's "Change sort order" menu.
@@ -268,6 +266,7 @@ export default class MobileExplorerPlugin extends Plugin {
 
 	/** Pin or unpin a note. A pinned note sorts first among the notes of its own folder. */
 	async setPinned(path: string, pin: boolean) {
+		if (this.isPinned(path) === pin) return;
 		const rest = this.settings.pinned.filter((p) => p !== path);
 		await this.persistPins(pin ? [...rest, path] : rest);
 	}
@@ -280,6 +279,7 @@ export default class MobileExplorerPlugin extends Plugin {
 			await this.saveData(this.settings);
 		} catch (e) {
 			console.error("Mobile Explorer: could not save pins", e);
+			new Notice("Could not save pinned notes");
 		}
 		for (const view of this.getViews()) view.onSortChanged();
 	}

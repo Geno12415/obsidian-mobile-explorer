@@ -1,37 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { rebasePins, prunePins, sortEntries, type Entry } from "../src/pins";
+import { prunePins, rebasePath, rebasePins, sortEntries, type Entry, type SortOrder } from "../src/pins";
 
-const f = (path: string, mtime = 0, ctime = 0): Entry => ({ path, name: path.split("/").pop()!, isFolder: false, mtime, ctime });
-const d = (path: string): Entry => ({ path, name: path.split("/").pop()!, isFolder: true, mtime: 0, ctime: 0 });
-const names = (es: Entry[]) => es.map((e) => e.name);
+const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const file = (path: string, mtime = 0, ctime = 0): Entry => ({ path, name: baseName(path), isFolder: false, mtime, ctime });
+const folder = (path: string): Entry => ({ path, name: baseName(path), isFolder: true, mtime: 0, ctime: 0 });
+const names = (entries: Entry[]) => entries.map((e) => e.name);
 
 describe("sorting a folder with pinned notes", () => {
-	const items = [f("b.md", 3, 1), d("Z"), f("a.md", 1, 3), f("c.md", 2, 2), d("A")];
+	// b.md: newest modified, oldest created. a.md: oldest modified, newest created.
+	const items = [file("b.md", 3, 1), folder("Z"), file("a.md", 1, 3), file("c.md", 2, 2), folder("A")];
 
 	it("keeps folders first, then pinned notes, then the rest A to Z", () => {
 		expect(names(sortEntries(items, "alphabetical", new Set(["c.md"])))).toEqual(["A", "Z", "c.md", "a.md", "b.md"]);
 	});
-	it("applies the chosen order inside pinned and inside unpinned", () => {
-		const pinned = new Set(["a.md", "b.md"]);
-		expect(names(sortEntries(items, "byModifiedTime", pinned))).toEqual(["A", "Z", "b.md", "a.md", "c.md"]);
-		expect(names(sortEntries(items, "byCreatedTimeReverse", pinned))).toEqual(["A", "Z", "b.md", "a.md", "c.md"]);
-		expect(names(sortEntries(items, "alphabeticalReverse", pinned))).toEqual(["Z", "A", "b.md", "a.md", "c.md"]);
-		expect(names(sortEntries(items, "byModifiedTimeReverse", pinned))).toEqual(["A", "Z", "a.md", "b.md", "c.md"]);
-		expect(names(sortEntries(items, "byCreatedTime", pinned))).toEqual(["A", "Z", "a.md", "b.md", "c.md"]);
+
+	const pinned = new Set(["a.md", "b.md"]);
+	it.each<[SortOrder, string[]]>([
+		["alphabeticalReverse", ["Z", "A", "b.md", "a.md", "c.md"]],
+		["byModifiedTime", ["A", "Z", "b.md", "a.md", "c.md"]],
+		["byModifiedTimeReverse", ["A", "Z", "a.md", "b.md", "c.md"]],
+		["byCreatedTime", ["A", "Z", "a.md", "b.md", "c.md"]],
+		["byCreatedTimeReverse", ["A", "Z", "b.md", "a.md", "c.md"]],
+	])("applies %s inside pinned and inside unpinned", (order, expected) => {
+		expect(names(sortEntries(items, order, pinned))).toEqual(expected);
 	});
+
 	it("ignores a pin on a folder path", () => {
 		expect(names(sortEntries(items, "alphabetical", new Set(["Z"])))).toEqual(["A", "Z", "a.md", "b.md", "c.md"]);
 	});
 });
 
 describe("pin store", () => {
+	it("rebases a path under a renamed ancestor", () => {
+		expect(rebasePath("Notes/Daily/today.md", "Notes", "Archive")).toBe("Archive/Daily/today.md");
+	});
 	it("follows a renamed or moved note", () => {
 		expect(rebasePins(["x/a.md", "b.md"], "x/a.md", "y/a.md")).toEqual(["y/a.md", "b.md"]);
 	});
 	it("follows notes inside a renamed folder, without touching look-alike folders", () => {
 		expect(rebasePins(["x/a.md", "xy/b.md"], "x", "z")).toEqual(["z/a.md", "xy/b.md"]);
 	});
-	it("returns the same array when nothing changed", () => {
+	it("returns the same array when nothing changed, so nothing is saved", () => {
 		const pins = ["a.md"];
 		expect(rebasePins(pins, "q.md", "r.md")).toBe(pins);
 		expect(prunePins(pins, "q.md")).toBe(pins);

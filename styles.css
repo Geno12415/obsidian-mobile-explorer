@@ -568,7 +568,7 @@ body.mobile-explorer-drawer-header-hidden .workspace-sidedock-vault-profile {
 	display: none;
 }
 
-/* #2: pinned note marker */
+/* Pin to top: pinned note marker */
 .mobile-explorer-item-pin {
 	display: flex;
 	align-items: center;

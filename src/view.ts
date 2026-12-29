@@ -14,8 +14,6 @@ import {
 import type MobileExplorerPlugin from "./main";
 import { isPathAtOrUnder, sortEntries, type SortOrder } from "./pins";
 
-export { isPathAtOrUnder };
-
 const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
 	{ order: "alphabetical", label: "File name (A to Z)" },
 	{ order: "alphabeticalReverse", label: "File name (Z to A)" },
@@ -47,7 +45,6 @@ class FolderSuggestModal extends FuzzySuggestModal<TFolder> {
 }
 
 export const VIEW_TYPE = "mobile-explorer";
-
 
 // History entry marking the Recents view. NUL can never appear in a vault
 // path, so it can't collide with a real folder.
