@@ -778,6 +778,115 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	/**
+	 * Read-only snapshot for the "Header diagnostic" command (1.0.49).
+	 * Builds text only: it never calls applyDrawerHeaderVisibility,
+	 * never toggles a class and never mutates plugin state, so it is
+	 * safe to run with the drawer open or closed. The command in
+	 * main.ts calls this on every explorer leaf and concatenates the
+	 * reports, so each leaf gets its own section.
+	 */
+	buildHeaderDiagnosticReport(): string {
+		const doc = activeDocument;
+		const win = doc.defaultView ?? window;
+		const lines: string[] = [];
+		const fmtRect = (el: Element | null): string => {
+			if (!el) return "none";
+			const r = el.getBoundingClientRect();
+			return (
+				`x=${Math.round(r.x)} y=${Math.round(r.y)} ` +
+				`w=${Math.round(r.width)} h=${Math.round(r.height)} ` +
+				`left=${Math.round(r.left)} right=${Math.round(r.right)} ` +
+				`top=${Math.round(r.top)} bottom=${Math.round(r.bottom)}`
+			);
+		};
+		const classesOf = (el: Element | null): string =>
+			el ? (el.getAttribute("class") ?? "") : "none";
+		const computedOf = (el: Element | null): string => {
+			if (!el) return "none";
+			const cs = win.getComputedStyle(el);
+			return (
+				`display=${cs.display} transform=${cs.transform} ` +
+				`opacity=${cs.opacity} visibility=${cs.visibility}`
+			);
+		};
+		lines.push("Mobile Explorer header diagnostic (1.0.49, read-only)");
+		lines.push(`time=${new Date().toISOString()}`);
+		lines.push(`pluginVersion=${this.plugin.manifest.version}`);
+		lines.push(
+			`platformIsMobile=${String(Platform.isMobile)} isDesktop=${String(this.isDesktop)}`
+		);
+		lines.push(`innerWidth=${win.innerWidth} innerHeight=${win.innerHeight}`);
+		lines.push(`bodyClasses=${doc.body.getAttribute("class") ?? ""}`);
+		lines.push(
+			`bodyHasHideClass=${String(doc.body.hasClass(DRAWER_HEADER_BODY_CLASS))}`
+		);
+		// Every drawer/vault-profile element currently in the document:
+		// this is what shows whether the visible vault-name bar is the
+		// node our selectors and CSS rules actually target.
+		const drawerish = doc.querySelectorAll(
+			'[class*="drawer"], [class*="sidedock-vault-profile"], [class*="vault-switcher"]'
+		);
+		lines.push(`drawerishElementCount=${drawerish.length}`);
+		drawerish.forEach((el, index) => {
+			if (index >= 80) return;
+			const drawer = el.closest(".workspace-drawer");
+			lines.push(
+				`drawerish[${index}] tag=${el.tagName} classes=${classesOf(el)} ` +
+					`rect=${fmtRect(el)} computed=${computedOf(el)} ` +
+					`closestDrawer=${drawer ? classesOf(drawer) : "none"} ` +
+					`hasHideClass=${String(el.hasClass(DRAWER_HIDE_CLASS))}`
+			);
+		});
+		// Drawer internals as this leaf reads them (no state changes).
+		const internals = this.mobileDrawerInternals();
+		const rawSplit = this.app.workspace.leftSplit as unknown as
+			| {
+					type?: string;
+					collapsed?: boolean;
+					currentTab?: number;
+					children?: unknown[];
+			  }
+			| null;
+		lines.push(
+			`leftSplit type=${rawSplit?.type ?? "none"} collapsed=${String(rawSplit?.collapsed ?? "none")} ` +
+				`currentTab=${String(rawSplit?.currentTab ?? "none")} children=${rawSplit?.children?.length ?? "none"}`
+		);
+		lines.push(
+			`leftSplit headerEl classes=${classesOf(internals.headerEl)} connected=${String(internals.headerEl?.isConnected ?? false)} rect=${fmtRect(internals.headerEl)} computed=${computedOf(internals.headerEl)}`
+		);
+		lines.push(
+			`leftSplit containerEl classes=${classesOf(internals.containerEl)} innerEl classes=${classesOf(internals.innerEl)}`
+		);
+		// This leaf's own live state.
+		const drawerEl =
+			this.containerEl.closest<HTMLElement>(".workspace-drawer") ??
+			internals.containerEl;
+		const innerEl =
+			internals.innerEl ??
+			this.containerEl.closest<HTMLElement>(".workspace-drawer-inner") ??
+			this.drawerInnerEl;
+		lines.push(
+			`leaf containerClasses=${classesOf(this.containerEl)} rect=${fmtRect(this.containerEl)} clientRects=${this.containerEl.getClientRects().length} connected=${String(this.containerEl.isConnected)}`
+		);
+		lines.push(
+			`leaf isViewInOpenDrawerDom=${String(this.isViewInOpenDrawerDom())} isCurrentDrawerTab=${String(this.isCurrentDrawerTab())} internalsCollapsed=${String(internals.collapsed)} internalsReadable=${String(internals.readable)}`
+		);
+		lines.push(
+			`leaf drawerEl classes=${classesOf(drawerEl)} computed=${computedOf(drawerEl)} inlineDisplay=${drawerEl?.style.display ?? "none"}`
+		);
+		lines.push(
+			`leaf innerEl classes=${classesOf(innerEl)} computed=${computedOf(innerEl)}`
+		);
+		lines.push(
+			`leaf drawerHeaderHiddenByUs=${String(this.drawerHeaderHiddenByUs)} drawerBodyOwned=${String(this.drawerBodyOwned)} markedHeaderCount=${this.drawerMarkedHeaders.size}`
+		);
+		lines.push(
+			`leaf headerNow classes=${classesOf(this.drawerHeaderElCached)} hasHideClass=${String(this.drawerHeaderElCached?.hasClass(DRAWER_HIDE_CLASS) ?? false)} computed=${computedOf(this.drawerHeaderElCached)}`
+		);
+		return lines.join("\n") + "\n";
+	}
+
+	/**
 	 * Obsidian's own drawer header (vault name), or null. Used for the
 	 * vault switcher; never throws when the header does not exist yet.
 	 */
