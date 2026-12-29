@@ -1987,6 +1987,11 @@ export class MobileExplorerView extends ItemView {
 
 		const content = item.createDiv("mobile-explorer-item-content");
 		content.createDiv({ cls: "mobile-explorer-item-name", text: file.basename });
+		if (this.plugin.isPinned(file.path)) {
+			item.addClass("is-pinned");
+			const pin = item.createDiv("mobile-explorer-item-pin");
+			setIcon(pin, "pin");
+		}
 
 		const metaParts: string[] = [];
 		metaParts.push(this.formatDate(file.stat.mtime));
@@ -2371,6 +2376,14 @@ export class MobileExplorerView extends ItemView {
 				);
 			}
 			menu.addSeparator();
+			const pinned = this.plugin.isPinned(file.path);
+			menu.addItem((item) =>
+				item
+					.setTitle(pinned ? "Unpin" : "Pin to top")
+					.setIcon(pinned ? "lucide-pin-off" : "lucide-pin")
+					.setSection("action")
+					.onClick(() => void this.plugin.setPinned([file.path], !pinned))
+			);
 			menu.addItem((item) =>
 				item
 					.setTitle("Duplicate")
@@ -2959,6 +2972,13 @@ export class MobileExplorerView extends ItemView {
 			const bIsFolder = b instanceof TFolder;
 			if (aIsFolder && !bIsFolder) return -1;
 			if (!aIsFolder && bIsFolder) return 1;
+			// Pinned notes come first inside their folder (#2), then the
+			// chosen order applies within pinned and within unpinned.
+			if (!aIsFolder && !bIsFolder) {
+				const ap = this.plugin.isPinned(a.path);
+				const bp = this.plugin.isPinned(b.path);
+				if (ap !== bp) return ap ? -1 : 1;
+			}
 			// Folders have no times of their own, so like the core File
 			// explorer they stay sorted by name (reversed for Z to A).
 			if (order === "alphabeticalReverse") return byName(b, a);

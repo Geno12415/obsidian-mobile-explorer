@@ -567,3 +567,16 @@ body.mobile-explorer-drawer-header-hidden .workspace-sidedock-vault-profile {
 .mobile-explorer-title.is-native-duplicate {
 	display: none;
 }
+
+/* #2: pinned note marker */
+.mobile-explorer-item-pin {
+	display: flex;
+	align-items: center;
+	color: var(--text-accent);
+	flex-shrink: 0;
+	margin-inline-start: 6px;
+}
+.mobile-explorer-item-pin svg {
+	width: 16px;
+	height: 16px;
+}

@@ -37,6 +37,9 @@ interface MobileExplorerSettings {
 	autoReveal: boolean;
 	// Show the Recents entry at the top of the home folder.
 	showRecents: boolean;
+	// Notes pinned to the top of their own folder (#2). Paths, synced in
+	// data.json so every device sees the same pins (owner decision).
+	pinned: string[];
 }
 
 const DEFAULT_SETTINGS: MobileExplorerSettings = {
@@ -44,6 +47,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	sortOrder: "alphabetical",
 	autoReveal: false,
 	showRecents: true,
+	pinned: [],
 };
 
 // The home folder is stored per device (in localStorage, not data.json) so
@@ -170,6 +174,31 @@ export default class MobileExplorerPlugin extends Plugin {
 		};
 		this.registerEvent(this.app.vault.on("delete", onHomeExistenceChanged));
 
+		// Pins follow renames and moves, and drop deleted notes (#2).
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				const pins = this.settings.pinned;
+				if (pins.length === 0) return;
+				const next = pins.map((p) =>
+					isPathAtOrUnder(p, oldPath) ? file.path + p.slice(oldPath.length) : p
+				);
+				if (next.some((p, i) => p !== pins[i])) {
+					this.settings.pinned = next;
+					void this.saveData(this.settings);
+				}
+			})
+		);
+		this.registerEvent(
+			this.app.vault.on("delete", (file) => {
+				const pins = this.settings.pinned;
+				const next = pins.filter((p) => !isPathAtOrUnder(p, file.path));
+				if (next.length !== pins.length) {
+					this.settings.pinned = next;
+					void this.saveData(this.settings);
+				}
+			})
+		);
+
 		// Keep the device-local home folder pointing at the right place when
 		// it (or one of its ancestors) is renamed or moved. A folder renamed
 		// onto the home path brings home into existence, like a create.
@@ -239,11 +268,27 @@ export default class MobileExplorerPlugin extends Plugin {
 			DEFAULT_SETTINGS,
 			(await this.loadData()) as Partial<MobileExplorerSettings>
 		);
+		if (!Array.isArray(this.settings.pinned)) this.settings.pinned = [];
 	}
 
 	async saveSettings() {
 		await this.saveData(this.settings);
 		this.refreshViews();
+	}
+
+	isPinned(path: string): boolean {
+		return this.settings.pinned.includes(path);
+	}
+
+	/** Pin or unpin notes (#2). Pins are per folder: a pinned note sorts first inside its own folder. */
+	async setPinned(paths: string[], pin: boolean) {
+		const set = new Set(this.settings.pinned);
+		for (const p of paths) {
+			if (pin) set.add(p);
+			else set.delete(p);
+		}
+		this.settings.pinned = [...set];
+		await this.saveSettings();
 	}
 
 	async setSortOrder(order: SortOrder) {
