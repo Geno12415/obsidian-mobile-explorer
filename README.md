@@ -393,3 +393,6 @@ jsdom مع obsidian متزيّف بيرسم الـview. انسخ `main.js` لم�
 | 13 | Focus على مجلد | FolderView | موجودة فعلياً (drill-down + المجلد الرئيسي) |
 | 14 | توسيع/طي الكل | — | مش هتتعمل (قرارك) |
 | 15 | معاينة بالـhover + Ctrl، Alt/Shift للتحديد | — | ديسكتوب بس |
+
+## For agents and contributors
+Read [`AGENTS.md`](AGENTS.md) before any change. Project status, decisions and handoff live in [`docs/README.md`](docs/README.md); tasks live in GitHub Issues.

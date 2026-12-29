@@ -1,3 +1,5 @@
+> **Read `AGENTS.md` first.** It holds the project rules every agent must follow; this file only adds build notes.
+
 # CLAUDE.md
 
 Obsidian plugin: an Apple Notes-style drill-down file explorer. Runs on both mobile and desktop.
