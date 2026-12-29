@@ -255,10 +255,10 @@ export class MobileExplorerView extends ItemView {
 		}
 		const internalsHeader = this.mobileDrawerInternals().headerEl;
 		if (internalsHeader && this.drawerMarkedHeaders.has(internalsHeader)) {
-			internalsHeader.removeClass(DRAWER_HIDE_CLASS);
+			this.setHeaderHidden(internalsHeader, false);
 		}
 		this.drawerMarkedHeaders.forEach((el) =>
-			el.removeClass(DRAWER_HIDE_CLASS)
+			this.setHeaderHidden(el, false)
 		);
 		this.drawerMarkedHeaders.clear();
 		this.drawerHeaderElCached = null;
@@ -266,7 +266,7 @@ export class MobileExplorerView extends ItemView {
 		this.drawerMarkedRoot = null;
 		this.drawerInnerEl = null;
 		if (this.drawerBodyOwned || this.drawerHeaderHiddenByUs) {
-			activeDocument.body.removeClass(DRAWER_HEADER_BODY_CLASS);
+			this.drawerDoc().body.removeClass(DRAWER_HEADER_BODY_CLASS);
 			this.drawerBodyOwned = false;
 			this.drawerHeaderHiddenByUs = false;
 		}
@@ -392,7 +392,7 @@ export class MobileExplorerView extends ItemView {
 				".workspace-drawer, .workspace-drawer-inner"
 			) ??
 			this.mobileDrawerInternals().containerEl ??
-			activeDocument.body;
+			this.drawerDoc().body;
 		if (target === this.drawerWatchRoot) return;
 		this.drawerWatchRoot = target;
 		this.drawerHeaderObserver.disconnect();
@@ -458,6 +458,43 @@ export class MobileExplorerView extends ItemView {
 	 * field is optional: a missing field just falls back to the DOM
 	 * search, never throws.
 	 */
+	/**
+	 * The document that actually holds the drawer (1.0.50). Device
+	 * diagnostic on Obsidian 1.16.2 Android (body class
+	 * has-sidebar-web-view) showed zero drawer elements in
+	 * activeDocument while leftSplit's drawer nodes were connected
+	 * elsewhere, so every drawer query must use the drawer's own
+	 * ownerDocument, never activeDocument.
+	 */
+	private drawerDoc(): Document {
+		return (
+			this.mobileDrawerInternals().containerEl?.ownerDocument ??
+			this.containerEl.ownerDocument ??
+			activeDocument
+		);
+	}
+
+	/**
+	 * Hide/show one header node (1.0.50): class for older builds plus
+	 * an inline display:none, which works even when our
+	 * stylesheet is not injected into the drawer's document. Only the
+	 * style attribute changes, and the observer watches childList only,
+	 * so this cannot loop (1.0.44 freeze rules).
+	 */
+	private setHeaderHidden(el: HTMLElement, hidden: boolean) {
+		if (hidden) {
+			el.addClass(DRAWER_HIDE_CLASS);
+			if (el.style.getPropertyValue("display") !== "none") {
+				el.setCssProps({ display: "none" });
+			}
+		} else {
+			el.removeClass(DRAWER_HIDE_CLASS);
+			if (el.style.getPropertyValue("display") === "none") {
+				el.setCssProps({ display: "" });
+			}
+		}
+	}
+
 	private mobileDrawerInternals(): {
 		containerEl: HTMLElement | null;
 		headerEl: HTMLElement | null;
@@ -543,7 +580,8 @@ export class MobileExplorerView extends ItemView {
 		)
 			return internals.containerEl;
 		let node: HTMLElement | null = this.containerEl;
-		while (node && node !== activeDocument.body) {
+		const rootBody = this.drawerDoc().body;
+		while (node && node !== rootBody) {
 			if (node.querySelector?.(DRAWER_HEADER_SELECTOR)) return node;
 			node = node.parentElement;
 		}
@@ -571,16 +609,17 @@ export class MobileExplorerView extends ItemView {
 		// the header is actually hidden, so a wrong-subtree match here
 		// cannot hide another drawer's header spuriously.
 		if (!this.containerEl.isConnected) return null;
+		const doc = this.drawerDoc();
 		const drawer =
-			activeDocument.querySelector<HTMLElement>(".workspace-drawer.mod-primary") ??
-		activeDocument.querySelector<HTMLElement>(".workspace-drawer.mod-left") ??
-			activeDocument.querySelector<HTMLElement>(".workspace-drawer") ??
-			activeDocument.querySelector<HTMLElement>(".workspace-drawer-inner");
+			doc.querySelector<HTMLElement>(".workspace-drawer.mod-primary") ??
+		doc.querySelector<HTMLElement>(".workspace-drawer.mod-left") ??
+			doc.querySelector<HTMLElement>(".workspace-drawer") ??
+			doc.querySelector<HTMLElement>(".workspace-drawer-inner");
 		const found = drawer?.querySelector<HTMLElement>(DRAWER_HEADER_SELECTOR) ?? null;
 		if (found) return found;
 		// Last resort: any drawer header in the document (Obsidian may
 		// mount it outside the drawer subtree this view can reach).
-		return activeDocument.querySelector<HTMLElement>(DRAWER_HEADER_SELECTOR);
+		return doc.querySelector<HTMLElement>(DRAWER_HEADER_SELECTOR);
 	}
 
 	/**
@@ -622,8 +661,8 @@ export class MobileExplorerView extends ItemView {
 			rect.height > 0 &&
 			rect.right > 0 &&
 			rect.bottom > 0 &&
-			rect.left < window.innerWidth &&
-			rect.top < window.innerHeight;
+			rect.left < (this.drawerDoc().defaultView ?? window).innerWidth &&
+			rect.top < (this.drawerDoc().defaultView ?? window).innerHeight;
 		const drawerDisplayNone = drawerEl
 			? drawerEl.style.display === "none"
 			: true;
@@ -642,17 +681,20 @@ export class MobileExplorerView extends ItemView {
 		if (header) targets.add(header);
 		if (internals.headerEl) targets.add(internals.headerEl);
 		if (visible) {
-			activeDocument
+			this.drawerDoc()
 				.querySelectorAll<HTMLElement>(DRAWER_HEADER_SELECTOR)
 				.forEach((el) => targets.add(el));
 		}
 		targets.forEach((el) => {
 			const marked = this.drawerMarkedHeaders.has(el);
 			if (visible && !marked) {
-				el.addClass(DRAWER_HIDE_CLASS);
+				this.setHeaderHidden(el, true);
 				this.drawerMarkedHeaders.add(el);
+			} else if (visible && marked) {
+				// Obsidian may reset inline style on reopen; re-assert.
+				this.setHeaderHidden(el, true);
 			} else if (!visible && marked) {
-				el.removeClass(DRAWER_HIDE_CLASS);
+				this.setHeaderHidden(el, false);
 				this.drawerMarkedHeaders.delete(el);
 			}
 		});
@@ -661,7 +703,7 @@ export class MobileExplorerView extends ItemView {
 		// node cannot stay hidden after this tab stops being visible.
 		if (!visible) {
 			this.drawerMarkedHeaders.forEach((el) => {
-				el.removeClass(DRAWER_HIDE_CLASS);
+				this.setHeaderHidden(el, false);
 			});
 			this.drawerMarkedHeaders.clear();
 		}
@@ -679,7 +721,7 @@ export class MobileExplorerView extends ItemView {
 		// Body class: only the instance that set it may clear it, so
 		// a background explorer leaf cannot unhide the header while
 		// the visible explorer needs it hidden (multi-leaf fight).
-		const body = activeDocument.body;
+		const body = this.drawerDoc().body;
 		if (visible && !this.drawerBodyOwned) {
 			if (!body.hasClass(DRAWER_HEADER_BODY_CLASS)) {
 				body.addClass(DRAWER_HEADER_BODY_CLASS);
@@ -809,7 +851,7 @@ export class MobileExplorerView extends ItemView {
 				`opacity=${cs.opacity} visibility=${cs.visibility}`
 			);
 		};
-		lines.push("Mobile Explorer header diagnostic (1.0.49, read-only)");
+		lines.push("Mobile Explorer header diagnostic (1.0.50, read-only)");
 		lines.push(`time=${new Date().toISOString()}`);
 		lines.push(`pluginVersion=${this.plugin.manifest.version}`);
 		lines.push(
@@ -836,6 +878,40 @@ export class MobileExplorerView extends ItemView {
 					`closestDrawer=${drawer ? classesOf(drawer) : "none"} ` +
 					`hasHideClass=${String(el.hasClass(DRAWER_HIDE_CLASS))}`
 			);
+		});
+		// 1.0.50: which document holds the drawer, and what the
+		// header looks like in THAT document (read-only).
+		const dDoc = this.drawerDoc();
+		const dWin = dDoc.defaultView ?? win;
+		const dComputed = (el: Element | null): string => {
+			if (!el) return "none";
+			const cs = dWin.getComputedStyle(el);
+			return `display=${cs.display} transform=${cs.transform} opacity=${cs.opacity} visibility=${cs.visibility}`;
+		};
+		lines.push(
+			`docs drawerDoc===document=${String(dDoc === document)} drawerDoc===activeDocument=${String(dDoc === activeDocument)} ` +
+				`leafDoc===document=${String(this.containerEl.ownerDocument === document)} leafDoc===drawerDoc=${String(this.containerEl.ownerDocument === dDoc)} ` +
+				`windowFrames=${window.frames.length}`
+		);
+		lines.push(`drawerDoc url=${dDoc.URL} bodyClasses=${dDoc.body?.getAttribute("class") ?? "none"}`);
+		lines.push(`drawerDoc size=${dWin.innerWidth}x${dWin.innerHeight}`);
+		const ourCss = Array.from(dDoc.querySelectorAll("style")).some((st) =>
+			(st.textContent ?? "").includes(DRAWER_HIDE_CLASS)
+		);
+		lines.push(`drawerDoc hasOurStylesheet=${String(ourCss)}`);
+		const dHeaders = dDoc.querySelectorAll<HTMLElement>(DRAWER_HEADER_SELECTOR);
+		lines.push(`drawerDoc headerCount=${dHeaders.length}`);
+		dHeaders.forEach((el, i) => {
+			if (i >= 20) return;
+			lines.push(
+				`drawerDoc header[${i}] tag=${el.tagName} classes=${classesOf(el)} inlineStyle=${el.getAttribute("style") ?? ""} rect=${fmtRect(el)} computed=${dComputed(el)} text=${(el.textContent ?? "").trim().slice(0, 40)}`
+			);
+		});
+		const dDrawerish = dDoc.querySelectorAll('[class*="drawer"]');
+		lines.push(`drawerDoc drawerishCount=${dDrawerish.length}`);
+		dDrawerish.forEach((el, i) => {
+			if (i >= 40) return;
+			lines.push(`drawerDoc drawerish[${i}] tag=${el.tagName} classes=${classesOf(el)} rect=${fmtRect(el)} computed=${dComputed(el)}`);
 		});
 		// Drawer internals as this leaf reads them (no state changes).
 		const internals = this.mobileDrawerInternals();

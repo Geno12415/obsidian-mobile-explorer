@@ -124,7 +124,13 @@ export default class MobileExplorerPlugin extends Plugin {
 		this.addCommand({
 			id: "header-diagnostic",
 			name: "Header diagnostic",
-			callback: () => void this.writeHeaderDiagnostic(),
+			callback: () => {
+				// 1.0.50: the command palette closes the drawer, so the
+				// 1.0.49 report was taken with it closed. Capture after a
+				// delay so the user can reopen the drawer on Explorer.
+				new Notice("Open the sidebar on the explorer tab now. Capturing in 8 seconds...", 7000);
+				window.setTimeout(() => void this.writeHeaderDiagnostic(), 8000);
+			},
 		});
 
 		this.addCommand({
@@ -308,7 +314,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		const body =
 			sections.length > 0
 				? sections.join("\n")
-				: `Mobile Explorer header diagnostic (1.0.49, read-only)\n` +
+				: `Mobile Explorer header diagnostic (1.0.50, read-only)\n` +
 					`time=${new Date().toISOString()}\n` +
 					`pluginVersion=${this.manifest.version}\n` +
 					`noExplorerLeaves=0\n`;
