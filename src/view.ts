@@ -1504,7 +1504,18 @@ export class MobileExplorerView extends ItemView {
 			// At the vault root on mobile the title stands in for Obsidian's
 			// hidden vault name: tapping it opens the vault switcher.
 			if (!this.isDesktop && this.currentFolder.isRoot()) {
-				if (this.drawerHeaderEl()) {
+				// 1.0.51: Obsidian 1.16+ on Android draws the vault bar as
+				// native chrome above the sidebar WebView (body classes
+				// has-native-chrome / is-sidebar-web-view; device
+				// diagnostic 2026-12-29). No plugin can hide it, so drop
+				// our duplicate root title there instead (user approved).
+				const body = this.containerEl.ownerDocument.body;
+				if (
+					body.hasClass("has-native-chrome") ||
+					body.hasClass("is-sidebar-web-view")
+				) {
+					title.addClass("is-native-duplicate");
+				} else if (this.drawerHeaderEl()) {
 					title.addClass("is-vault-switcher");
 					const chevron = title.createSpan("mobile-explorer-title-chevron");
 					setIcon(chevron, "chevrons-up-down");

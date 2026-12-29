@@ -562,3 +562,8 @@ body.mobile-explorer-drawer-header-hidden .workspace-sidedock-vault-profile {
 	width: 0.6em;
 	height: 0.6em;
 }
+
+/* 1.0.51: native vault bar already shows the vault name on Obsidian 1.16+ Android. */
+.mobile-explorer-title.is-native-duplicate {
+	display: none;
+}
