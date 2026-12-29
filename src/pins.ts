@@ -40,18 +40,24 @@ export function prunePins(pins: string[], deletedPath: string): string[] {
 }
 
 /**
- * Folders first (by name, reversed for Z to A, like the core File explorer),
- * then pinned files, then the rest; the chosen order applies within each group.
+ * Sort a folder's children.
+ *
+ * Default (`pinnedAboveFolders` false): folders first (by name, Z→A when
+ * alphabeticalReverse), then pinned notes, then the rest. The chosen order
+ * applies within each group of notes.
+ *
+ * With `pinnedAboveFolders` true (#14): pinned notes first, then folders,
+ * then unpinned notes.
  */
-export function sortEntries<T extends Entry>(items: T[], order: SortOrder, pinned: ReadonlySet<string>): T[] {
+export function sortEntries<T extends Entry>(
+	items: T[],
+	order: SortOrder,
+	pinned: ReadonlySet<string>,
+	pinnedAboveFolders = false
+): T[] {
 	const byName = (a: T, b: T) => a.name.localeCompare(b.name);
-	return [...items].sort((a, b) => {
-		if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
-		if (order === "alphabeticalReverse" && a.isFolder) return byName(b, a);
-		if (a.isFolder) return byName(a, b);
-		const ap = pinned.has(a.path);
-		const bp = pinned.has(b.path);
-		if (ap !== bp) return ap ? -1 : 1;
+
+	const compareNotes = (a: T, b: T): number => {
 		switch (order) {
 			case "alphabeticalReverse":
 				return byName(b, a);
@@ -66,5 +72,31 @@ export function sortEntries<T extends Entry>(items: T[], order: SortOrder, pinne
 			default:
 				return byName(a, b);
 		}
+	};
+
+	const compareFolders = (a: T, b: T): number =>
+		order === "alphabeticalReverse" ? byName(b, a) : byName(a, b);
+
+	/** 0 = pinned notes (when above folders), 1 = folders, 2 = notes otherwise */
+	const group = (e: T): number => {
+		if (pinnedAboveFolders && !e.isFolder && pinned.has(e.path)) return 0;
+		if (e.isFolder) return 1;
+		return 2;
+	};
+
+	return [...items].sort((a, b) => {
+		const ga = group(a);
+		const gb = group(b);
+		if (ga !== gb) return ga - gb;
+
+		if (a.isFolder) return compareFolders(a, b);
+
+		// Same group of notes: pinned before unpinned when folders-first mode
+		if (!pinnedAboveFolders) {
+			const ap = pinned.has(a.path);
+			const bp = pinned.has(b.path);
+			if (ap !== bp) return ap ? -1 : 1;
+		}
+		return compareNotes(a, b);
 	});
 }

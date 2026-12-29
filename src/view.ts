@@ -13,6 +13,7 @@ import {
 } from "obsidian";
 import type MobileExplorerPlugin from "./main";
 import { isPathAtOrUnder, sortEntries, type SortOrder } from "./pins";
+import { isShownFile } from "./filters";
 
 const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
 	{ order: "alphabetical", label: "File name (A to Z)" },
@@ -1142,7 +1143,7 @@ export class MobileExplorerView extends ItemView {
 		const folder = this.app.vault.getAbstractFileByPath(folderPath);
 		if (!el || !(folder instanceof TFolder)) return;
 		const countEl = el.querySelector(".mobile-explorer-item-count");
-		if (countEl) countEl.textContent = String(folder.children.length);
+		if (countEl) countEl.textContent = String(this.visibleChildCount(folder));
 	}
 
 	private isCurrentFolderAtOrUnder(path: string): boolean {
@@ -1563,7 +1564,12 @@ export class MobileExplorerView extends ItemView {
 			const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
 			subtitle.textContent = `${allFiles.length} note${allFiles.length !== 1 ? "s" : ""}`;
 		} else {
-			const children = this.currentFolder.children;
+			const hide = !!this.plugin.settings.hideAttachments;
+			const children = this.currentFolder.children.filter(
+				(c) =>
+					c instanceof TFolder ||
+					(c instanceof TFile && isShownFile(c.name, hide))
+			);
 			const folders = children.filter((c) => c instanceof TFolder);
 			const files = children.filter((c) => c instanceof TFile);
 			const parts: string[] = [];
@@ -1591,6 +1597,18 @@ export class MobileExplorerView extends ItemView {
 			);
 		});
 		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle("Pinned notes above folders")
+				.setIcon("lucide-pin")
+				.setChecked(!!this.plugin.settings.pinnedAboveFolders)
+				.onClick(
+					() =>
+						void this.plugin.setPinnedAboveFolders(
+							!this.plugin.settings.pinnedAboveFolders
+						)
+				)
+		);
 		menu.addItem((item) =>
 			item
 				.setTitle("Auto-reveal active file")
@@ -1955,7 +1973,7 @@ export class MobileExplorerView extends ItemView {
 		content.createDiv({ cls: "mobile-explorer-item-name", text: folder.name });
 
 		const count = item.createDiv("mobile-explorer-item-count");
-		count.textContent = String(folder.children.length);
+		count.textContent = String(this.visibleChildCount(folder));
 
 		const chevron = item.createDiv("mobile-explorer-item-chevron");
 		setIcon(chevron, "chevron-right");
@@ -2975,16 +2993,35 @@ export class MobileExplorerView extends ItemView {
 		return fullPath;
 	}
 
+	/** Number of children shown in the list (respects hideAttachments). */
+	private visibleChildCount(folder: TFolder): number {
+		const hide = !!this.plugin.settings.hideAttachments;
+		let n = 0;
+		for (const c of folder.children) {
+			if (c instanceof TFolder) n++;
+			else if (c instanceof TFile && isShownFile(c.name, hide)) n++;
+		}
+		return n;
+	}
+
 	private getSortedChildren(folder: TFolder): TAbstractFile[] {
-		const entries = folder.children.map((file) => ({
-			file,
-			path: file.path,
-			name: file.name,
-			isFolder: file instanceof TFolder,
-			mtime: file instanceof TFile ? file.stat.mtime : 0,
-			ctime: file instanceof TFile ? file.stat.ctime : 0,
-		}));
+		const hide = !!this.plugin.settings.hideAttachments;
+		const entries = folder.children
+			.filter(
+				(file) =>
+					file instanceof TFolder ||
+					(file instanceof TFile && isShownFile(file.name, hide))
+			)
+			.map((file) => ({
+				file,
+				path: file.path,
+				name: file.name,
+				isFolder: file instanceof TFolder,
+				mtime: file instanceof TFile ? file.stat.mtime : 0,
+				ctime: file instanceof TFile ? file.stat.ctime : 0,
+			}));
 		const order = this.plugin.settings.sortOrder ?? "alphabetical";
-		return sortEntries(entries, order, this.plugin.pinnedSet()).map((e) => e.file);
+		const above = !!this.plugin.settings.pinnedAboveFolders;
+		return sortEntries(entries, order, this.plugin.pinnedSet(), above).map((e) => e.file);
 	}
 }

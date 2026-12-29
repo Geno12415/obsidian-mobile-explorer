@@ -30,9 +30,14 @@ interface MobileExplorerSettings {
 	autoReveal: boolean;
 	// Show the Recents entry at the top of the home folder.
 	showRecents: boolean;
+	// Hide attachments and non-Markdown files in the list (#3). Off by default.
+	hideAttachments: boolean;
 	// Notes pinned to the top of their own folder (#2). Paths, synced in
 	// data.json so every device sees the same pins (owner decision).
 	pinned: string[];
+	// When true, pinned notes sort above folders (#14). Global, off by default
+	// so existing behaviour (folders first, then pinned) is unchanged.
+	pinnedAboveFolders: boolean;
 }
 
 const DEFAULT_SETTINGS: MobileExplorerSettings = {
@@ -40,7 +45,9 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	sortOrder: "alphabetical",
 	autoReveal: false,
 	showRecents: true,
+	hideAttachments: false,
 	pinned: [],
+	pinnedAboveFolders: false,
 };
 
 // The home folder is stored per device (in localStorage, not data.json) so
@@ -249,6 +256,10 @@ export default class MobileExplorerPlugin extends Plugin {
 			(await this.loadData()) as Partial<MobileExplorerSettings>
 		);
 		if (!Array.isArray(this.settings.pinned)) this.settings.pinned = [];
+		if (typeof this.settings.hideAttachments !== "boolean")
+			this.settings.hideAttachments = false;
+		if (typeof this.settings.pinnedAboveFolders !== "boolean")
+			this.settings.pinnedAboveFolders = false;
 	}
 
 	async saveSettings() {
@@ -303,6 +314,13 @@ export default class MobileExplorerPlugin extends Plugin {
 			const file = this.app.workspace.getActiveFile();
 			if (file) for (const view of this.getViews()) view.autoRevealFile(file);
 		}
+	}
+
+	/** Global: pinned notes above folders in every folder list (#14). */
+	async setPinnedAboveFolders(on: boolean) {
+		this.settings.pinnedAboveFolders = on;
+		await this.saveData(this.settings);
+		for (const view of this.getViews()) view.onSortChanged();
 	}
 
 	private printNoteSafely(file: TFile) {
@@ -431,6 +449,21 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.showRecents)
 					.onChange(async (value) => {
 						this.plugin.settings.showRecents = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Hide attachments and non-Markdown files")
+			.setDesc(
+				"Hide images, video, audio, PDF, archives, and other non-note files. " +
+					"Folders, Markdown, Canvas, and Base stay visible. Off by default."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.hideAttachments)
+					.onChange(async (value) => {
+						this.plugin.settings.hideAttachments = value;
 						await this.plugin.saveSettings();
 					})
 			);
