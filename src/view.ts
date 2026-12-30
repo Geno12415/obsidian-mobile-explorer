@@ -12,8 +12,9 @@ import {
 	setTooltip,
 } from "obsidian";
 import type MobileExplorerPlugin from "./main";
-import { isPathAtOrUnder, sortEntries, type SortOrder } from "./pins";
+import { isPathAtOrUnder, isSizeOrder, sortEntries, type SortOrder } from "./pins";
 import { isShownFile } from "./filters";
+import { attachmentCount, folderSize, formatSize, type SizeNode } from "./sizes";
 import {
 	countCurrent,
 	countRecursive,
@@ -29,6 +30,8 @@ const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
 	{ order: "byModifiedTimeReverse", label: "Modified time (old to new)" },
 	{ order: "byCreatedTime", label: "Created time (new to old)" },
 	{ order: "byCreatedTimeReverse", label: "Created time (old to new)" },
+	{ order: "bySize", label: "File size (largest first)" },
+	{ order: "bySizeReverse", label: "File size (smallest first)" },
 ];
 
 /** Pick a destination folder by name, like the core "Move file to..." dialog. */
@@ -2046,6 +2049,16 @@ export class MobileExplorerView extends ItemView {
 		metaParts.push(this.formatDate(file.stat.mtime));
 		const ext = file.extension;
 		if (ext && ext !== "md") metaParts.push(ext.toUpperCase());
+		if (this.plugin.settings.showFileSize) metaParts.push(formatSize(file.stat.size));
+		if (this.plugin.settings.showAttachmentCount) {
+			const embeds = this.app.metadataCache.getFileCache(file)?.embeds ?? [];
+			const n = attachmentCount(
+				embeds.map(
+					(e) => this.app.metadataCache.getFirstLinkpathDest(e.link.split(/[#|]/)[0], file.path)?.path ?? null
+				)
+			);
+			if (n > 0) metaParts.push(n === 1 ? "1 attachment" : `${n} attachments`);
+		}
 		content.createDiv({
 			cls: "mobile-explorer-item-meta",
 			text: metaParts.join("  ·  "),
@@ -3033,8 +3046,26 @@ export class MobileExplorerView extends ItemView {
 		return folderBadgeText(mode, counts);
 	}
 
+	/** Size tree of a folder for folder size (#5). Built only when a size sort is active. */
+	private buildSizeTree(folder: TFolder): SizeNode {
+		const node: SizeNode = { files: [], folders: [] };
+		for (const c of folder.children) {
+			if (c instanceof TFolder) node.folders.push(this.buildSizeTree(c));
+			else if (c instanceof TFile) node.files.push({ name: c.name, size: c.stat.size });
+		}
+		return node;
+	}
+
 	private getSortedChildren(folder: TFolder): TAbstractFile[] {
 		const hide = !!this.plugin.settings.hideAttachments;
+		const order = this.plugin.settings.sortOrder ?? "alphabetical";
+		const bySize = isSizeOrder(order);
+		const sizeOf = (file: TAbstractFile): number | undefined => {
+			if (!bySize) return undefined;
+			if (file instanceof TFile) return file.stat.size;
+			if (file instanceof TFolder) return folderSize(this.buildSizeTree(file), hide);
+			return 0;
+		};
 		const entries = folder.children
 			.filter(
 				(file) =>
@@ -3048,8 +3079,8 @@ export class MobileExplorerView extends ItemView {
 				isFolder: file instanceof TFolder,
 				mtime: file instanceof TFile ? file.stat.mtime : 0,
 				ctime: file instanceof TFile ? file.stat.ctime : 0,
+				size: sizeOf(file),
 			}));
-		const order = this.plugin.settings.sortOrder ?? "alphabetical";
 		const above = !!this.plugin.settings.pinnedAboveFolders;
 		return sortEntries(entries, order, this.plugin.pinnedSet(), above).map((e) => e.file);
 	}

@@ -1,0 +1,46 @@
+/**
+ * Pure helpers for size sort, file size and attachment count (#5).
+ * No Obsidian imports — unit-tested in tests/sizes.test.ts.
+ */
+import { fileExtension, isShownFile } from "./filters";
+
+export interface SizeNode {
+	files: { name: string; size: number }[];
+	folders: SizeNode[];
+}
+
+/** Total bytes of the files in a folder and all its subfolders. */
+export function folderSize(node: SizeNode, hideAttachments: boolean): number {
+	let total = 0;
+	for (const f of node.files) if (isShownFile(f.name, hideAttachments)) total += f.size;
+	for (const child of node.folders) total += folderSize(child, hideAttachments);
+	return total;
+}
+
+/** Human-readable size, e.g. "512 B", "12.5 KB", "1.4 MB". */
+export function formatSize(bytes: number): string {
+	const units = ["B", "KB", "MB", "GB", "TB"];
+	let value = bytes;
+	let unit = 0;
+	while (value >= 1024 && unit < units.length - 1) {
+		value /= 1024;
+		unit++;
+	}
+	const rounded = unit === 0 ? Math.round(value) : Math.round(value * 10) / 10;
+	return `${rounded} ${units[unit]}`;
+}
+
+// Note types, not attachments. Canvas and Base are left out pending the owner's call.
+const NOTE_EXTENSIONS = new Set(["md", "canvas", "base"]);
+
+/**
+ * Distinct non-note files among a note's embeds. Takes each embed already
+ * resolved to the path of the file it opens, or null when it opens nothing.
+ */
+export function attachmentCount(resolvedPaths: (string | null)[]): number {
+	const targets = new Set<string>();
+	for (const path of resolvedPaths) {
+		if (path && !NOTE_EXTENSIONS.has(fileExtension(path))) targets.add(path);
+	}
+	return targets.size;
+}
