@@ -240,6 +240,14 @@ body.is-mobile .mobile-explorer-item {
 	pointer-events: none;
 }
 
+/* Count bubble ("7 items"): sized to its text, never truncated. */
+.mobile-explorer-drag-ghost.is-count {
+	width: max-content;
+	max-width: none;
+	overflow: visible;
+	text-overflow: clip;
+}
+
 .mobile-explorer-item.is-dragging {
 	opacity: 0.4;
 }

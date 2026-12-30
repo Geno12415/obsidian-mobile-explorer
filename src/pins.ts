@@ -97,3 +97,22 @@ export function sortEntries<T extends Entry>(
 		return compareNotes(a, b);
 	});
 }
+
+/**
+ * Splits the notes of a folder (already sorted, folders excluded) into the
+ * pinned section shown above the folders and the rest. With the option off
+ * nothing is split out, so the notes keep their single list.
+ */
+export function splitPinnedNotes<T extends { path: string }>(
+	notes: readonly T[],
+	pinned: ReadonlySet<string>,
+	pinnedAboveFolders: boolean
+): { pinnedNotes: T[]; otherNotes: T[] } {
+	const pinnedNotes: T[] = [];
+	const otherNotes: T[] = [];
+	for (const note of notes) {
+		if (pinnedAboveFolders && pinned.has(note.path)) pinnedNotes.push(note);
+		else otherNotes.push(note);
+	}
+	return { pinnedNotes, otherNotes };
+}

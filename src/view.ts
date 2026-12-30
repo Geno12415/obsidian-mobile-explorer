@@ -12,7 +12,7 @@ import {
 	setTooltip,
 } from "obsidian";
 import type MobileExplorerPlugin from "./main";
-import { isPathAtOrUnder, isSizeOrder, sortEntries, type SortOrder } from "./pins";
+import { isPathAtOrUnder, isSizeOrder, sortEntries, splitPinnedNotes, type SortOrder } from "./pins";
 import { isShownFile } from "./filters";
 import { newNoteContent, noteTitleFromPath } from "./newFile";
 import { attachmentCount, folderSize, formatSize, showsFileStats, type SizeNode } from "./sizes";
@@ -1968,13 +1968,34 @@ export class MobileExplorerView extends ItemView {
 			return;
 		}
 
-		const folders = children.filter((c) => c instanceof TFolder);
-		const files = children.filter((c) => c instanceof TFile);
+		const folders = children.filter((c): c is TFolder => c instanceof TFolder);
+		const files = children.filter((c): c is TFile => c instanceof TFile);
+		// Pinned notes go in their own section above the folders when the
+		// "Pinned notes above folders" option is on (#14).
+		const { pinnedNotes, otherNotes } = splitPinnedNotes(
+			files,
+			this.plugin.pinnedSet(),
+			!!this.plugin.settings.pinnedAboveFolders
+		);
 
 		let restoreEl: HTMLElement | null = null;
 
 		if (this.isHome(folder) && this.plugin.settings.showRecents) {
 			this.renderRecentsEntry(target);
+		}
+
+		if (pinnedNotes.length > 0) {
+			const section = target.createDiv("mobile-explorer-section");
+			section.createDiv({
+				cls: "mobile-explorer-section-label",
+				text: "Pinned",
+			});
+			const card = section.createDiv("mobile-explorer-section-card");
+			for (const file of pinnedNotes) {
+				const el = this.renderFileItem(card, file);
+				if (track) this.itemEls.set(file.path, el);
+				if (restorePath && file.path === restorePath) restoreEl = el;
+			}
 		}
 
 		if (folders.length > 0) {
@@ -1993,16 +2014,16 @@ export class MobileExplorerView extends ItemView {
 			}
 		}
 
-		if (files.length > 0) {
+		if (otherNotes.length > 0) {
 			const section = target.createDiv("mobile-explorer-section");
-			if (folders.length > 0) {
+			if (folders.length > 0 || pinnedNotes.length > 0) {
 				section.createDiv({
 					cls: "mobile-explorer-section-label",
 					text: "Notes",
 				});
 			}
 			const card = section.createDiv("mobile-explorer-section-card");
-			for (const file of files) {
+			for (const file of otherNotes) {
 				const el = this.renderFileItem(card, file);
 				if (track) this.itemEls.set(file.path, el);
 				if (restorePath && file.path === restorePath) restoreEl = el;
@@ -2022,6 +2043,12 @@ export class MobileExplorerView extends ItemView {
 
 		const content = item.createDiv("mobile-explorer-item-content");
 		content.createDiv({ cls: "mobile-explorer-item-name", text: folder.name });
+		if (this.plugin.settings.showFileSize) {
+			content.createDiv({
+				cls: "mobile-explorer-item-meta",
+				text: formatSize(this.folderBytes(folder)),
+			});
+		}
 
 		const label = this.folderCountLabel(folder);
 		if (label) {
@@ -2799,9 +2826,26 @@ export class MobileExplorerView extends ItemView {
 		// is painted under the whole sidebar WebView (z-index cannot
 		// cross WebViews), visible only past the sidebar's edge.
 		const doc = this.viewDoc();
+		const isCount = paths.length > 1;
 		this.touchGhostEl = doc.body.createDiv({
 			cls: "mobile-explorer-drag-ghost",
-			text: paths.length > 1 ? `${paths.length} items` : name,
+			text: isCount ? `${paths.length} items` : name,
+		});
+		// A count bubble ("7 items") must never be cut short, so it is
+		// sized to its text (see .is-count in styles.css).
+		if (isCount) this.touchGhostEl.addClass("is-count");
+		// Fix the box at the origin first, then measure. Measuring while
+		// it is still unpositioned lets the browser squeeze it against
+		// whatever space is left at its static position, which is how
+		// "7 items" came out as "7 ite…" on the phone.
+		this.touchGhostEl.setCssStyles({
+			// Inline too, in case styles.css is missing in this document.
+			position: "fixed",
+			pointerEvents: "none",
+			left: "0px",
+			top: "0px",
+			transform: "none",
+			zIndex: "2147483647",
 		});
 		// Explicit width up front (SortableJS-style): measure the
 		// natural width once, then pin it. After this the box can
@@ -2812,20 +2856,10 @@ export class MobileExplorerView extends ItemView {
 		// during the move was far smaller than the final box.
 		const { vw } = this.viewportSize(doc);
 		const naturalWidth = this.touchGhostEl.offsetWidth;
-		const width = Math.max(
-			1,
-			Math.min(naturalWidth || vw * 0.7, vw * 0.7)
-		);
-		this.touchGhostEl.setCssStyles({
-			width: `${width}px`,
-			// Inline too, in case styles.css is missing in this document.
-			position: "fixed",
-			pointerEvents: "none",
-			left: "0px",
-			top: "0px",
-			transform: "none",
-			zIndex: "2147483647",
-		});
+		const width = isCount
+			? Math.max(1, naturalWidth)
+			: Math.max(1, Math.min(naturalWidth || vw * 0.7, vw * 0.7));
+		this.touchGhostEl.setCssStyles({ width: `${width}px` });
 		this.touchGhostWidth = width;
 		this.touchGhostHeight = this.touchGhostEl.offsetHeight || 36;
 	}
@@ -3102,6 +3136,11 @@ export class MobileExplorerView extends ItemView {
 		return node;
 	}
 
+	/** Total bytes of a folder's shown files (#5). Only walked for rows that display it. */
+	private folderBytes(folder: TFolder): number {
+		return folderSize(this.buildSizeTree(folder), !!this.plugin.settings.hideAttachments);
+	}
+
 	private getSortedChildren(folder: TFolder): TAbstractFile[] {
 		const hide = !!this.plugin.settings.hideAttachments;
 		const order = this.plugin.settings.sortOrder ?? "alphabetical";
@@ -3109,7 +3148,7 @@ export class MobileExplorerView extends ItemView {
 		const sizeOf = (file: TAbstractFile): number | undefined => {
 			if (!bySize) return undefined;
 			if (file instanceof TFile) return file.stat.size;
-			if (file instanceof TFolder) return folderSize(this.buildSizeTree(file), hide);
+			if (file instanceof TFolder) return this.folderBytes(file);
 			return 0;
 		};
 		const entries = folder.children

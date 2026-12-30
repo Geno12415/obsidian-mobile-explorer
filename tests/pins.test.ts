@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prunePins, rebasePath, rebasePins, sortEntries, type Entry, type SortOrder } from "../src/pins";
+import { prunePins, rebasePath, rebasePins, sortEntries, splitPinnedNotes, type Entry, type SortOrder } from "../src/pins";
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const file = (path: string, mtime = 0, ctime = 0): Entry => ({ path, name: baseName(path), isFolder: false, mtime, ctime });
@@ -44,6 +44,25 @@ describe("pinned notes above folders (#14)", () => {
 		["byCreatedTimeReverse", ["b.md", "a.md", "A", "Z", "c.md"]],
 	])("applies %s when above folders", (order, expected) => {
 		expect(names(sortEntries(items, order, pinned, true))).toEqual(expected);
+	});
+});
+
+describe("pinned notes section above folders (#14 fix)", () => {
+	const notes = [{ path: "b.md" }, { path: "a.md" }, { path: "c.md" }];
+	it("moves pinned notes out of the notes list, keeping their order", () => {
+		const out = splitPinnedNotes(notes, new Set(["c.md", "a.md"]), true);
+		expect(out.pinnedNotes.map((n) => n.path)).toEqual(["a.md", "c.md"]);
+		expect(out.otherNotes.map((n) => n.path)).toEqual(["b.md"]);
+	});
+	it("keeps everything in the notes list when the option is off", () => {
+		const out = splitPinnedNotes(notes, new Set(["c.md"]), false);
+		expect(out.pinnedNotes).toEqual([]);
+		expect(out.otherNotes.map((n) => n.path)).toEqual(["b.md", "a.md", "c.md"]);
+	});
+	it("returns no pinned section when nothing is pinned", () => {
+		const out = splitPinnedNotes(notes, new Set(["gone.md"]), true);
+		expect(out.pinnedNotes).toEqual([]);
+		expect(out.otherNotes).toHaveLength(3);
 	});
 });
 
