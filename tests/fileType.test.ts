@@ -18,9 +18,14 @@ describe("file type icon on the title line (#25)", () => {
 		expect(fileTypeIcon("yaml")).toBe("file-code");
 		expect(fileTypeIcon("csv")).toBe("file-code");
 	});
+	it("HTML files get the same code icon as JSON (owner, 2026-12-31)", () => {
+		expect(fileTypeIcon("html")).toBe("file-code");
+		expect(fileTypeIcon("htm")).toBe("file-code");
+	});
 	it("ignores case", () => {
 		expect(fileTypeIcon("PDF")).toBe("mobile-explorer-pdf");
 		expect(fileTypeIcon("Md")).toBe("file-text");
+		expect(fileTypeIcon("HTML")).toBe("file-code");
 	});
 	it("Word files (doc, docx) get the Word icon, as in File Tree Alternative", () => {
 		expect(fileTypeIcon("docx")).toBe("mobile-explorer-docx");

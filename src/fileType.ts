@@ -20,6 +20,8 @@ const ICON_BY_EXTENSION: Record<string, string> = {
 	canvas: "layout-dashboard",
 	base: "table",
 	json: "file-code",
+	html: "file-code",
+	htm: "file-code",
 	yml: "file-code",
 	yaml: "file-code",
 	csv: "file-code",
