@@ -16,6 +16,8 @@ import {
 	MODIFIED_BANNER_CLASS,
 	updateModifiedBanners,
 } from "./modifiedBanner";
+import { clearNotePreviewCache } from "./previewCache";
+import { clampPreviewLines } from "./preview";
 import { isPathAtOrUnder, prunePins, rebasePath, rebasePins, type SortOrder } from "./pins";
 import type { CounterMode } from "./counters";
 import { printNote } from "./print";
@@ -52,6 +54,17 @@ interface MobileExplorerSettings {
 	// Show "MD" on Markdown notes in the row meta line, like "PDF" on other
 	// files (#22). Off by default so nothing changes for existing users.
 	showNoteExtension: boolean;
+	// Show the first lines of each note in the list, with tags, aliases,
+	// and the first embedded image (#1). Off by default.
+	showNotePreview: boolean;
+	// YAML property shown on note preview rows (#1). Empty hides it.
+	previewPropertyKey: string;
+	// Lines of excerpt per note row, 1 to 3 (#1).
+	notePreviewLines: number;
+	// Sub-settings of Show note preview (#1). Only used while it is on.
+	showNotePreviewThumbnails: boolean;
+	showNotePreviewTags: boolean;
+	showNotePreviewAliases: boolean;
 	// New notes start with the file name as H1 plus a created date in YAML
 	// (#7). Off by default; existing notes are never touched.
 	newNoteH1AndCreated: boolean;
@@ -72,6 +85,12 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	showFileSize: false,
 	showAttachmentCount: false,
 	showNoteExtension: false,
+	showNotePreview: false,
+	previewPropertyKey: "",
+	notePreviewLines: 2,
+	showNotePreviewThumbnails: true,
+	showNotePreviewTags: true,
+	showNotePreviewAliases: true,
 	newNoteH1AndCreated: false,
 	showLastModified: false,
 };
@@ -285,6 +304,7 @@ export default class MobileExplorerPlugin extends Plugin {
 	onunload() {
 		this.refreshModifiedBanners.cancel();
 		updateModifiedBanners(this.app, false);
+		clearNotePreviewCache();
 	}
 
 	/**
@@ -345,6 +365,14 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.showAttachmentCount = false;
 		if (typeof this.settings.showNoteExtension !== "boolean")
 			this.settings.showNoteExtension = false;
+		if (typeof this.settings.showNotePreview !== "boolean")
+			this.settings.showNotePreview = false;
+		if (typeof this.settings.previewPropertyKey !== "string")
+			this.settings.previewPropertyKey = "";
+		this.settings.notePreviewLines = clampPreviewLines(this.settings.notePreviewLines);
+		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases"] as const) {
+			if (typeof this.settings[key] !== "boolean") this.settings[key] = true;
+		}
 		if (typeof this.settings.newNoteH1AndCreated !== "boolean")
 			this.settings.newNoteH1AndCreated = false;
 		if (typeof this.settings.showLastModified !== "boolean")
@@ -592,6 +620,86 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 					for (const view of this.plugin.getViews()) view.onSettingsChanged();
 				})
+			);
+
+		new Setting(containerEl)
+			.setName("Show note preview")
+			.setDesc(
+				"Show the first lines of each note in the list, with its tags, " +
+					"aliases, and first image."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showNotePreview)
+					.onChange(async (value) => {
+						this.plugin.settings.showNotePreview = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview lines")
+			.setDesc("How many lines of each note to show in the list.")
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOptions({ "1": "1 line", "2": "2 lines", "3": "3 lines" })
+					.setValue(String(this.plugin.settings.notePreviewLines))
+					.onChange(async (value) => {
+						this.plugin.settings.notePreviewLines = clampPreviewLines(Number(value));
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview thumbnails")
+			.setDesc("Show up to 3 small images from inside each note.")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showNotePreviewThumbnails)
+					.onChange(async (value) => {
+						this.plugin.settings.showNotePreviewThumbnails = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview tags")
+			.setDesc("Show the note's tags under its preview.")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showNotePreviewTags)
+					.onChange(async (value) => {
+						this.plugin.settings.showNotePreviewTags = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview aliases")
+			.setDesc("Show the note's aliases under its preview.")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showNotePreviewAliases)
+					.onChange(async (value) => {
+						this.plugin.settings.showNotePreviewAliases = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview property")
+			.setDesc(
+				"YAML property to show on note preview rows, for example " +
+					"status. Empty hides it."
+			)
+			.addText((text) =>
+				text
+					.setPlaceholder("Status")
+					.setValue(this.plugin.settings.previewPropertyKey)
+					.onChange(async (value) => {
+						this.plugin.settings.previewPropertyKey = value.trim();
+						await this.plugin.saveSettings();
+					})
 			);
 
 		new Setting(containerEl)

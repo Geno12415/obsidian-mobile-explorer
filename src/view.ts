@@ -24,6 +24,17 @@ import {
 	headerSubtitle,
 	type CountNode,
 } from "./counters";
+import {
+	clampPreviewLines,
+	getPropertyValue,
+	isImageExtension,
+} from "./preview";
+import {
+	invalidateNotePreview,
+	loadNotePreview,
+	peekNotePreview,
+	type NotePreview,
+} from "./previewCache";
 
 const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
 	{ order: "alphabetical", label: "File name (A to Z)" },
@@ -129,6 +140,9 @@ export class MobileExplorerView extends ItemView {
 	private readonly isDesktop = Platform.isDesktop;
 	private selectedPaths = new Set<string>();
 	private itemEls = new Map<string, HTMLElement>();
+	// Note previews load only for rows that scroll into view (#1).
+	private previewObserver: IntersectionObserver | null = null;
+	private previewWaiters = new Map<Element, () => void>();
 	private draggedPaths: string[] = [];
 	private springTimer: number | null = null;
 	private activeDropEl: HTMLElement | null = null;
@@ -265,6 +279,7 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	async onClose() {
+		this.resetPreviewObserver();
 		this.drawerHeaderObserver?.disconnect();
 		this.drawerHeaderObserver = null;
 		this.drawerResizeObserver?.disconnect();
@@ -1127,9 +1142,23 @@ export class MobileExplorerView extends ItemView {
 		// Embeds are only known once the metadata cache has indexed the vault.
 		this.registerEvent(
 			this.app.metadataCache.on("resolved", () => {
-				if (this.plugin.settings.showAttachmentCount && !this.refreshedAfterFirstResolve) {
+				if (
+					(this.plugin.settings.showAttachmentCount ||
+						this.plugin.settings.showNotePreview) &&
+					!this.refreshedAfterFirstResolve
+				) {
 					this.refreshedAfterFirstResolve = true;
 					this.debouncedRefresh();
+				}
+			})
+		);
+		// Preview text and thumbnails follow note edits: the cache entry
+		// drops and the visible row refills in place (#1).
+		this.registerEvent(
+			this.app.metadataCache.on("changed", (file) => {
+				invalidateNotePreview(file.path);
+				if (this.isPathInCurrentFolder(file.path)) {
+					this.updateNotePreview(file);
 				}
 			})
 		);
@@ -1141,6 +1170,7 @@ export class MobileExplorerView extends ItemView {
 		);
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
+				invalidateNotePreview(file.path);
 				// If the current folder (or one of its ancestors) was deleted,
 				// fall back to home so we're not showing a defunct folder.
 				if (this.isCurrentFolderAtOrUnder(file.path)) {
@@ -1155,6 +1185,7 @@ export class MobileExplorerView extends ItemView {
 		);
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
+				invalidateNotePreview(oldPath);
 				if (
 					oldPath === this.currentFolder.path &&
 					file instanceof TFolder
@@ -1985,6 +2016,7 @@ export class MobileExplorerView extends ItemView {
 		// animation) are excluded.
 		const track = target === this.listEl;
 		if (track) this.itemEls.clear();
+		if (track) this.resetPreviewObserver();
 		const children = this.getSortedChildren(folder);
 
 		if (children.length === 0) {
@@ -2123,7 +2155,18 @@ export class MobileExplorerView extends ItemView {
 		});
 
 		const icon = item.createDiv("mobile-explorer-item-icon");
-		setIcon(icon, "file-text");
+		if (this.plugin.settings.showNotePreview && isImageExtension(file.extension)) {
+			// Image files show a small thumbnail in place of the file icon (#1).
+			// getResourcePath carries the mtime, so edits bust the cache.
+			item.addClass("has-image-thumb");
+			const img = icon.createEl("img", { cls: "mobile-explorer-item-image-thumb" });
+			img.src = this.app.vault.getResourcePath(file);
+			img.loading = "lazy";
+			img.decoding = "async";
+			img.alt = "";
+		} else {
+			setIcon(icon, "file-text");
+		}
 
 		const content = item.createDiv("mobile-explorer-item-content");
 		content.createDiv({ cls: "mobile-explorer-item-name", text: file.basename });
@@ -2147,6 +2190,9 @@ export class MobileExplorerView extends ItemView {
 			cls: "mobile-explorer-item-meta",
 			text: metaParts.join("  ·  "),
 		});
+		if (this.plugin.settings.showNotePreview && file.extension === "md") {
+			this.renderNotePreview(item, content, file);
+		}
 
 		if (this.isDesktop) {
 			setTooltip(
@@ -2177,6 +2223,131 @@ export class MobileExplorerView extends ItemView {
 
 		this.addContextMenu(item, file, true);
 		return item;
+	}
+
+	// --- Note preview (#1) ---
+
+	/**
+	 * Fill a note row's preview: excerpt (1-3 lines), then the configured
+	 * YAML property, aliases and tags, plus up to 3 small thumbnails of
+	 * images inside the note. A cached preview applies at once. Otherwise
+	 * the note is read only when its row scrolls into view (see
+	 * whenPreviewVisible), so opening a big folder reads nothing.
+	 */
+	private renderNotePreview(
+		item: HTMLElement,
+		content: HTMLElement,
+		file: TFile
+	) {
+		const settings = this.plugin.settings;
+		item.addClass("has-preview");
+		item.addClass(`has-preview-lines-${clampPreviewLines(settings.notePreviewLines)}`);
+		const apply = (preview: NotePreview) => {
+			if (!item.isConnected) return;
+			item
+				.querySelectorAll(
+					".mobile-explorer-item-preview, .mobile-explorer-item-preview-meta, .mobile-explorer-item-thumbs"
+				)
+				.forEach((el) => el.remove());
+			if (preview.excerpt) {
+				content.createDiv({
+					cls: "mobile-explorer-item-preview",
+					text: preview.excerpt,
+				});
+			}
+			const parts: string[] = [];
+			const property = getPropertyValue(
+				preview.frontmatter,
+				settings.previewPropertyKey
+			);
+			if (property) parts.push(property);
+			if (settings.showNotePreviewAliases) {
+				parts.push(...preview.aliases.slice(0, 2));
+			}
+			if (settings.showNotePreviewTags) {
+				parts.push(...preview.tags.slice(0, 3));
+			}
+			if (parts.length > 0) {
+				content.createDiv({
+					cls: "mobile-explorer-item-preview-meta",
+					text: parts.join("  ·  "),
+				});
+			}
+			if (settings.showNotePreviewThumbnails && preview.imagePaths.length > 0) {
+				const thumbs = item.createDiv("mobile-explorer-item-thumbs");
+				for (const path of preview.imagePaths) {
+					const image = this.app.vault.getAbstractFileByPath(path);
+					if (!(image instanceof TFile)) continue;
+					const img = thumbs.createEl("img", {
+						cls: "mobile-explorer-item-thumb",
+					});
+					// getResourcePath carries the image mtime, so edits bust
+					// the WebView cache; lazy loading keeps long lists light.
+					img.src = this.app.vault.getResourcePath(image);
+					img.loading = "lazy";
+					img.decoding = "async";
+					img.alt = "";
+				}
+			}
+		};
+		const cached = peekNotePreview(file);
+		if (cached) {
+			apply(cached);
+			return;
+		}
+		this.whenPreviewVisible(item, () => {
+			loadNotePreview(file, this.app)
+				.then((preview) => apply(preview))
+				.catch((error: unknown) => {
+					console.error("Mobile Explorer: note preview failed", error);
+				});
+		});
+	}
+
+	/**
+	 * Run `load` once the row is on screen (with a small margin). Without
+	 * IntersectionObserver the load runs at once.
+	 */
+	private whenPreviewVisible(el: HTMLElement, load: () => void) {
+		if (typeof IntersectionObserver === "undefined") {
+			load();
+			return;
+		}
+		if (!this.previewObserver) {
+			this.previewObserver = new IntersectionObserver(
+				(entries) => {
+					for (const entry of entries) {
+						if (!entry.isIntersecting) continue;
+						const waiting = this.previewWaiters.get(entry.target);
+						this.previewWaiters.delete(entry.target);
+						this.previewObserver?.unobserve(entry.target);
+						waiting?.();
+					}
+				},
+				{ rootMargin: "200px 0px" }
+			);
+		}
+		this.previewWaiters.set(el, load);
+		this.previewObserver.observe(el);
+	}
+
+	/** Stop waiting for rows of the list that is being replaced. */
+	private resetPreviewObserver() {
+		this.previewObserver?.disconnect();
+		this.previewObserver = null;
+		this.previewWaiters.clear();
+	}
+
+	/** Rebuild one row's preview after its note or metadata changed. */
+	private updateNotePreview(file: TFile) {
+		if (!this.plugin.settings.showNotePreview || file.extension !== "md") {
+			return;
+		}
+		const item = this.itemEls.get(file.path);
+		const content = item?.querySelector<HTMLElement>(
+			".mobile-explorer-item-content"
+		);
+		if (item && content) this.renderNotePreview(item, content, file);
 	}
 
 	// --- Context menu: right-click (desktop) and long-press (touch) ---
