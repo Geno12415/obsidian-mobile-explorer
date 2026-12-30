@@ -3,6 +3,7 @@
  * No Obsidian imports — unit-tested in tests/sizes.test.ts.
  */
 import { fileExtension, isShownFile } from "./filters";
+import { isSizeOrder, type SortOrder } from "./pins";
 
 export interface SizeNode {
 	files: { name: string; size: number }[];
@@ -30,8 +31,8 @@ export function formatSize(bytes: number): string {
 	return `${rounded} ${units[unit]}`;
 }
 
-// Note types, not attachments. Canvas and Base are left out pending the owner's call.
-const NOTE_EXTENSIONS = new Set(["md", "canvas", "base"]);
+// Only Markdown notes are not attachments; Canvas and Base count (owner, 2026-12-30).
+const NOTE_EXTENSIONS = new Set(["md"]);
 
 /**
  * Distinct non-note files among a note's embeds. Takes each embed already
@@ -43,4 +44,13 @@ export function attachmentCount(resolvedPaths: (string | null)[]): number {
 		if (path && !NOTE_EXTENSIONS.has(fileExtension(path))) targets.add(path);
 	}
 	return targets.size;
+}
+
+/** Whether the list shows anything that changes when a note is edited (size or attachments). */
+export function showsFileStats(settings: {
+	showFileSize: boolean;
+	showAttachmentCount: boolean;
+	sortOrder: SortOrder;
+}): boolean {
+	return settings.showFileSize || settings.showAttachmentCount || isSizeOrder(settings.sortOrder);
 }

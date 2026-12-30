@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSizeOrder, sortEntries, type Entry } from "../src/pins";
-import { attachmentCount, folderSize, formatSize, type SizeNode } from "../src/sizes";
+import { attachmentCount, folderSize, formatSize, showsFileStats, type SizeNode } from "../src/sizes";
 
 describe("folder size (#5)", () => {
 	const tree: SizeNode = {
@@ -33,7 +33,7 @@ describe("file size text (#5)", () => {
 
 describe("attachment count (#5)", () => {
 	it("counts each embedded non-Markdown file once, by the file the link opens", () => {
-		expect(attachmentCount(["img/pic.png", "Other note.md", "doc.pdf", "img/pic.png", "Board.canvas"])).toBe(2);
+		expect(attachmentCount(["img/pic.png", "Other note.md", "doc.pdf", "img/pic.png", "Board.canvas", "Tasks.base"])).toBe(4);
 	});
 	it("skips embeds that point to no file", () => {
 		expect(attachmentCount([null, "doc.pdf", null])).toBe(1);
@@ -65,5 +65,17 @@ describe("sort by size (#5)", () => {
 describe("size sort orders", () => {
 	it("knows which orders sort by size", () => {
 		expect([isSizeOrder("bySize"), isSizeOrder("bySizeReverse"), isSizeOrder("alphabetical")]).toEqual([true, true, false]);
+	});
+});
+
+describe("refresh after leaving an edited note", () => {
+	const off = { showFileSize: false, showAttachmentCount: false, sortOrder: "alphabetical" as const };
+	it.each<[string, object, boolean]>([
+		["nothing size-related is on", off, false],
+		["file size is shown", { ...off, showFileSize: true }, true],
+		["attachment count is shown", { ...off, showAttachmentCount: true }, true],
+		["a size sort is active", { ...off, sortOrder: "bySizeReverse" }, true],
+	])("when %s", (_label, settings, expected) => {
+		expect(showsFileStats(settings as Parameters<typeof showsFileStats>[0])).toBe(expected);
 	});
 });

@@ -14,7 +14,7 @@ import {
 import type MobileExplorerPlugin from "./main";
 import { isPathAtOrUnder, isSizeOrder, sortEntries, type SortOrder } from "./pins";
 import { isShownFile } from "./filters";
-import { attachmentCount, folderSize, formatSize, type SizeNode } from "./sizes";
+import { attachmentCount, folderSize, formatSize, showsFileStats, type SizeNode } from "./sizes";
 import {
 	countCurrent,
 	countRecursive,
@@ -114,6 +114,9 @@ export class MobileExplorerView extends ItemView {
 	// connected and the guard lifts on its own.
 	private renameInput: HTMLInputElement | null = null;
 	private refreshDeferred = false;
+	/** Files modified since the user last left a note (#5). */
+	private editedPaths = new Set<string>();
+	private statsResolved = false;
 
 	private readonly isDesktop = Platform.isDesktop;
 	private selectedPaths = new Set<string>();
@@ -320,6 +323,7 @@ export class MobileExplorerView extends ItemView {
 		this.registerEvent(
 			this.app.workspace.on("active-leaf-change", () => {
 				this.scheduleDrawerReconcile();
+				this.refreshEditedStats();
 			})
 		);
 		this.registerEvent(
@@ -1086,9 +1090,34 @@ export class MobileExplorerView extends ItemView {
 		}
 	}
 
+	/**
+	 * Size and attachment count (#5) update after the user leaves an edited
+	 * note, not on every keystroke (owner, 2026-12-30).
+	 */
+	private refreshEditedStats() {
+		if (this.editedPaths.size === 0) return;
+		// Any edit may change a subfolder's size, so do not filter by folder.
+		this.editedPaths.clear();
+		if (showsFileStats(this.plugin.settings)) this.debouncedRefresh();
+	}
+
 	// --- Vault events ---
 
 	private registerVaultEvents() {
+		this.registerEvent(
+			this.app.vault.on("modify", (file) => {
+				if (file instanceof TFile) this.editedPaths.add(file.path);
+			})
+		);
+		// Embeds are only known once the metadata cache has indexed the vault.
+		this.registerEvent(
+			this.app.metadataCache.on("resolved", () => {
+				if (this.plugin.settings.showAttachmentCount && !this.statsResolved) {
+					this.statsResolved = true;
+					this.debouncedRefresh();
+				}
+			})
+		);
 		this.registerEvent(
 			this.app.vault.on("create", (file) => {
 				if (this.isPathInCurrentFolder(file.path)) this.debouncedRefresh();
