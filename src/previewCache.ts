@@ -8,10 +8,11 @@ import { App, TFile, getAllTags, parseFrontMatterAliases } from "obsidian";
 import {
 	PreviewCacheStore,
 	canPreviewTextSize,
+	collectImagePaths,
 	extractExcerpt,
+	extractImageLinks,
 	extractPlainTextExcerpt,
 	isPlainTextExtension,
-	pickPreviewImages,
 } from "./preview";
 
 export interface NotePreview {
@@ -96,15 +97,12 @@ async function buildNotePreview(
 		preview.aliases = (parseFrontMatterAliases(metadata.frontmatter) ?? [])
 			.map((alias) => String(alias).trim())
 			.filter((alias) => alias !== "");
-		const resolved = (metadata.embeds ?? []).map((embed) => {
-			const linkPath = embed.link.split(/[#|]/)[0];
-			return (
-				app.metadataCache.getFirstLinkpathDest(linkPath, file.path)?.path ??
-				null
-			);
-		});
-		preview.imagePaths = pickPreviewImages(resolved);
 	}
+	// Every embedded image of the note, in order; the row picks a spread of them (#1).
+	const resolved = extractImageLinks(content).map(
+		(link) => app.metadataCache.getFirstLinkpathDest(link, file.path)?.path
+	);
+	preview.imagePaths = collectImagePaths(resolved);
 	return preview;
 }
 

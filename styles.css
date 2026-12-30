@@ -618,7 +618,9 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 }
 
 /* Note preview in the list (#1, FTA order): title, property/aliases, excerpt,
-   bottom line with meta and tag chips, thumbnails on the end side. */
+   bottom line with meta and tag chips. Thumbnails form a 2-column grid floated
+   to the end-side top corner; the text wraps around it and continues at the
+   full row width underneath. */
 .mobile-explorer-item.has-preview {
 	align-items: flex-start;
 }
@@ -647,25 +649,25 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	unicode-bidi: plaintext;
 	text-align: start;
 }
-/* Bottom line of a note row: meta text, then tag chips; wraps when narrow. */
+/* Bottom line of a note row: meta text, then tag chips. Plain block flow (no
+   overflow box), so lines beside the thumbnails wrap and the rest run full width. */
 .mobile-explorer-item-foot {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 3px 6px;
+	display: block;
+	overflow: visible;
 	white-space: normal;
 	padding-top: 3px;
 }
 .mobile-explorer-item-meta-text {
-	min-width: 0;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	unicode-bidi: plaintext;
+	white-space: normal;
 }
 .mobile-explorer-item-tag {
-	flex: 0 1 auto;
+	display: inline-block;
+	vertical-align: middle;
+	box-sizing: border-box;
 	max-width: 100%;
+	margin-inline-end: 6px;
+	margin-bottom: 3px;
 	font-size: 11px;
 	line-height: 1.5;
 	padding: 0 7px;
@@ -684,20 +686,54 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 .mobile-explorer-item.has-preview-lines-3 .mobile-explorer-item-preview {
 	-webkit-line-clamp: 3;
 }
+/* Thumbnails: up to 4 in a 2-column grid, floated to the end-side top corner.
+   pointer-events none keeps drag, long-press and selection on the row. */
 .mobile-explorer-item-thumbs {
-	display: flex;
-	gap: 4px;
-	flex-shrink: 0;
-	align-self: flex-start;
-	margin-inline-start: 12px;
+	display: grid;
+	grid-template-columns: repeat(2, 36px);
+	grid-auto-rows: 36px;
+	gap: 3px;
+	float: right;
+	margin-inline-start: 10px;
+	margin-bottom: 4px;
+	pointer-events: none;
+}
+@supports (float: inline-end) {
+	.mobile-explorer-item-thumbs {
+		float: inline-end;
+	}
+}
+@supports not (float: inline-end) {
+	:dir(rtl) .mobile-explorer-item-thumbs {
+		float: left;
+	}
+}
+.mobile-explorer-item-thumbs-1 {
+	grid-template-columns: 36px;
 }
 .mobile-explorer-item-thumb {
-	width: 40px;
-	height: 40px;
+	display: block;
+	width: 36px;
+	height: 36px;
 	object-fit: cover;
 	border-radius: 6px;
-	flex-shrink: 0;
 	background: var(--background-secondary);
+	pointer-events: none;
+	user-select: none;
+}
+/* With thumbnails the excerpt is plain block text clipped to whole lines, so
+   its lines run beside the grid and then full width (no box to narrow). */
+.mobile-explorer-item.has-preview-thumbs .mobile-explorer-item-preview {
+	display: block;
+	overflow: hidden;
+	overflow: clip;
+	max-height: 2.7em;
+}
+.mobile-explorer-item.has-preview-thumbs.has-preview-lines-1 .mobile-explorer-item-preview {
+	max-height: 1.35em;
+}
+.mobile-explorer-item.has-preview-thumbs.has-preview-lines-3 .mobile-explorer-item-preview {
+	max-height: 4.05em;
 }
 /* Image files in the list: thumbnail in the icon slot (#1). */
 .mobile-explorer-item.is-file.has-image-thumb .mobile-explorer-item-icon {

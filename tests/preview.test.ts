@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
 	canPreviewTextSize,
 	clampPreviewLines,
+	clampThumbnailMax,
+	collectImagePaths,
 	extractExcerpt,
+	extractImageLinks,
 	extractPlainTextExcerpt,
 	formatPropertyValue,
 	getPropertyValue,
@@ -10,7 +13,8 @@ import {
 	isPlainTextExtension,
 	PLAIN_TEXT_MAX_BYTES,
 	PreviewCacheStore,
-	pickPreviewImages,
+	pickSpreadImages,
+	spreadIndexes,
 	splitPreviewParts,
 	stripMarkdown,
 } from "../src/preview";
@@ -163,24 +167,61 @@ describe("preview lines (#1)", () => {
 });
 
 describe("preview thumbnails (#1)", () => {
-	it("picks at most 3 images in embed order", () => {
-		expect(
-			pickPreviewImages(["a/1.png", "a/2.jpg", "a/3.webp", "a/4.gif"])
-		).toEqual(["a/1.png", "a/2.jpg", "a/3.webp"]);
+	it("spreads the picks over the whole note: first, last, even between", () => {
+		expect(spreadIndexes(16, 4)).toEqual([0, 5, 10, 15]);
+		expect(spreadIndexes(10, 3)).toEqual([0, 5, 9]);
+		expect(spreadIndexes(5, 2)).toEqual([0, 4]);
 	});
-	it("skips unresolved links, notes and attachments of other types", () => {
-		expect(
-			pickPreviewImages([null, "n/other.md", "a/doc.pdf", undefined, "a/x.PNG"])
-		).toEqual(["a/x.PNG"]);
+	it("gives all images when there are fewer than the max", () => {
+		expect(spreadIndexes(3, 4)).toEqual([0, 1, 2]);
+		expect(spreadIndexes(2, 4)).toEqual([0, 1]);
 	});
-	it("does not count repeated images twice", () => {
-		expect(
-			pickPreviewImages(["a/1.png", "a/1.png", "a/2.png", "a/3.png", "a/4.png"])
-		).toEqual(["a/1.png", "a/2.png", "a/3.png"]);
+	it("handles one pick, one image and no images", () => {
+		expect(spreadIndexes(16, 1)).toEqual([0]);
+		expect(spreadIndexes(1, 4)).toEqual([0]);
+		expect(spreadIndexes(0, 4)).toEqual([]);
 	});
-	it("returns nothing for a note without images", () => {
-		expect(pickPreviewImages([])).toEqual([]);
-		expect(pickPreviewImages([null, "x.md"])).toEqual([]);
+	it("picks the images at those indexes", () => {
+		const images = Array.from({ length: 16 }, (_, i) => `a/${i}.png`);
+		expect(pickSpreadImages(images, 4)).toEqual([
+			"a/0.png",
+			"a/5.png",
+			"a/10.png",
+			"a/15.png",
+		]);
+		expect(pickSpreadImages(images, 1)).toEqual(["a/0.png"]);
+		expect(pickSpreadImages([], 4)).toEqual([]);
+	});
+	it("finds wiki and Markdown image links in document order", () => {
+		const note = [
+			"# Trip",
+			"![[one.png|200]] and text",
+			"![alt text](pics/two%20b.jpg \"title\")",
+			"![[three.webp#frag]]",
+			"[[not-an-embed.png]] and ![[notes.md]] and ![[doc.pdf]]",
+			"![remote](https://example.com/x.png)",
+		].join("\n");
+		expect(extractImageLinks(note)).toEqual([
+			"one.png",
+			"pics/two b.jpg",
+			"three.webp",
+		]);
+	});
+	it("skips images inside code blocks", () => {
+		const note = "```\n![[hidden.png]]\n```\n![[shown.png]]";
+		expect(extractImageLinks(note)).toEqual(["shown.png"]);
+	});
+	it("keeps unresolved links out and does not count repeats twice", () => {
+		expect(
+			collectImagePaths(["a/1.png", null, "a/1.png", "n/other.md", undefined, "a/x.PNG"])
+		).toEqual(["a/1.png", "a/x.PNG"]);
+		expect(collectImagePaths([])).toEqual([]);
+	});
+	it("clamps the max thumbnails setting to 1 to 4, default 4", () => {
+		expect(clampThumbnailMax(undefined)).toBe(4);
+		expect(clampThumbnailMax(0)).toBe(1);
+		expect(clampThumbnailMax(9)).toBe(4);
+		expect(clampThumbnailMax(2.6)).toBe(3);
 	});
 });
 

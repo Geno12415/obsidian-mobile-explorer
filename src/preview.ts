@@ -159,32 +159,109 @@ export function splitPreviewParts(
 export const PREVIEW_LINES_DEFAULT = 2;
 export const PREVIEW_LINES_MIN = 1;
 export const PREVIEW_LINES_MAX = 3;
-export const PREVIEW_THUMBNAIL_MAX = 3;
+/** Thumbnails per note row: a whole number from 1 to 4, default 4 (#1). */
+export const PREVIEW_THUMBNAIL_DEFAULT = 4;
+export const PREVIEW_THUMBNAIL_MIN = 1;
+export const PREVIEW_THUMBNAIL_MAX = 4;
 
-/** Lines of excerpt shown per row: a whole number from 1 to 3, default 2. */
+/** Lines of excerpt per row: a whole number from 1 to 3, default 2. */
 export function clampPreviewLines(value: unknown): number {
 	const n = typeof value === "number" ? Math.round(value) : NaN;
 	if (!Number.isFinite(n)) return PREVIEW_LINES_DEFAULT;
 	return Math.min(PREVIEW_LINES_MAX, Math.max(PREVIEW_LINES_MIN, n));
 }
 
+/** Max thumbnails per row: a whole number from 1 to 4, default 4 (#1). */
+export function clampThumbnailMax(value: unknown): number {
+	const n = typeof value === "number" ? Math.round(value) : NaN;
+	if (!Number.isFinite(n)) return PREVIEW_THUMBNAIL_DEFAULT;
+	return Math.min(PREVIEW_THUMBNAIL_MAX, Math.max(PREVIEW_THUMBNAIL_MIN, n));
+}
+
+/** Markdown image target: drops <> brackets, the title and the #fragment; decodes %20 etc. */
+function markdownImageTarget(raw: string): string {
+	let target = raw.trim();
+	if (target.startsWith("<")) {
+		const end = target.indexOf(">");
+		target = end === -1 ? target.slice(1) : target.slice(1, end);
+	} else {
+		target = target.split(/\s+["']/)[0];
+	}
+	target = target.split("#")[0].trim();
+	try {
+		return decodeURIComponent(target);
+	} catch {
+		return target;
+	}
+}
+
 /**
- * Up to `max` distinct image paths from a note's resolved embeds, in the
- * order they appear. Non-image and unresolved (null) entries are skipped.
+ * Every image link in a note's text, in document order: wiki embeds
+ * (![[a.png|200]]) and Markdown images (![alt](a%20b.png)). Code blocks are
+ * skipped, external URLs and non-image files are dropped. Links are not
+ * resolved here (see previewCache.ts).
  */
-export function pickPreviewImages(
-	paths: (string | null | undefined)[],
-	max: number = PREVIEW_THUMBNAIL_MAX
-): string[] {
+export function extractImageLinks(content: string): string[] {
+	const text = content.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, "");
+	const found: { index: number; target: string }[] = [];
+	const wiki = /!\[\[([^\]\r\n]+)\]\]/g;
+	const markdown = /!\[[^\]\r\n]*\]\(([^)\r\n]+)\)/g;
+	let m: RegExpExecArray | null;
+	while ((m = wiki.exec(text)) !== null) {
+		found.push({
+			index: m.index,
+			target: m[1].split("|")[0].split("#")[0].trim(),
+		});
+	}
+	while ((m = markdown.exec(text)) !== null) {
+		found.push({ index: m.index, target: markdownImageTarget(m[1]) });
+	}
+	found.sort((a, b) => a.index - b.index);
+	const targets: string[] = [];
+	for (const { target } of found) {
+		if (target === "" || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+		const dot = target.lastIndexOf(".");
+		if (dot === -1 || !isImageExtension(target.slice(dot + 1))) continue;
+		targets.push(target);
+	}
+	return targets;
+}
+
+/**
+ * Distinct image paths of a note, in document order. Unresolved (null) links,
+ * repeats and non-image paths are skipped.
+ */
+export function collectImagePaths(paths: (string | null | undefined)[]): string[] {
 	const picked: string[] = [];
 	for (const path of paths) {
-		if (picked.length >= max) break;
 		if (!path || picked.includes(path)) continue;
 		const dot = path.lastIndexOf(".");
 		if (dot === -1 || !isImageExtension(path.slice(dot + 1))) continue;
 		picked.push(path);
 	}
 	return picked;
+}
+
+/**
+ * Indexes of `k` images spread evenly over `n` images, the first and the last
+ * included: round(i * (n - 1) / (k - 1)) for i in 0..k-1, with k = min(k, n).
+ * n=16, k=4 gives 0, 5, 10, 15. Fewer images than k gives all of them.
+ */
+export function spreadIndexes(n: number, k: number): number[] {
+	const count = Math.min(Math.floor(k), Math.floor(n));
+	if (!(count >= 1)) return [];
+	if (count === 1) return [0];
+	const indexes: number[] = [];
+	for (let i = 0; i < count; i++) {
+		const index = Math.round((i * (n - 1)) / (count - 1));
+		if (!indexes.includes(index)) indexes.push(index);
+	}
+	return indexes;
+}
+
+/** The `max` images of a note picked evenly across the whole note (#1). */
+export function pickSpreadImages<T>(images: T[], max: number): T[] {
+	return spreadIndexes(images.length, max).map((index) => images[index]);
 }
 
 /**

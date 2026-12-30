@@ -27,11 +27,14 @@ import {
 import {
 	canPreviewTextSize,
 	clampPreviewLines,
+	clampThumbnailMax,
 	getPropertyValue,
 	isImageExtension,
 	isPlainTextExtension,
+	pickSpreadImages,
 	splitPreviewParts,
 } from "./preview";
+import { buildThumbGrid } from "./thumbGrid";
 import {
 	invalidateNotePreview,
 	loadNotePreview,
@@ -2288,6 +2291,7 @@ export class MobileExplorerView extends ItemView {
 		item.addClass(`has-preview-lines-${clampPreviewLines(settings.notePreviewLines)}`);
 		const apply = (preview: NotePreview) => {
 			if (!item.isConnected) return;
+			item.removeClass("has-preview-thumbs");
 			item
 				.querySelectorAll(
 					".mobile-explorer-item-preview, .mobile-explorer-item-preview-meta, .mobile-explorer-item-thumbs, .mobile-explorer-item-tag"
@@ -2327,20 +2331,19 @@ export class MobileExplorerView extends ItemView {
 				foot.createSpan({ cls: "mobile-explorer-item-tag", text: tag });
 			}
 			if (settings.showNotePreviewThumbnails && preview.imagePaths.length > 0) {
-				const thumbs = item.createDiv("mobile-explorer-item-thumbs");
-				for (const path of preview.imagePaths) {
-					const image = this.app.vault.getAbstractFileByPath(path);
-					if (!(image instanceof TFile)) continue;
-					const img = thumbs.createEl("img", {
-						cls: "mobile-explorer-item-thumb",
-					});
-					// getResourcePath carries the image mtime, so edits bust
-					// the WebView cache; lazy loading keeps long lists light.
-					img.src = this.app.vault.getResourcePath(image);
-					img.loading = "lazy";
-					img.decoding = "async";
-					img.alt = "";
-				}
+				const images = preview.imagePaths
+					.map((path) => this.app.vault.getAbstractFileByPath(path))
+					.filter((image): image is TFile => image instanceof TFile);
+				// Spread across the whole note: first, last and evenly between (#1).
+				const picked = pickSpreadImages(
+					images,
+					clampThumbnailMax(settings.notePreviewThumbnailMax)
+				);
+				const grid = buildThumbGrid(
+					content,
+					picked.map((image) => this.app.vault.getResourcePath(image))
+				);
+				if (grid) item.addClass("has-preview-thumbs");
 			}
 		};
 		const cached = peekNotePreview(file);

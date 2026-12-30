@@ -17,7 +17,7 @@ import {
 	updateModifiedBanners,
 } from "./modifiedBanner";
 import { clearNotePreviewCache } from "./previewCache";
-import { clampPreviewLines } from "./preview";
+import { clampPreviewLines, clampThumbnailMax } from "./preview";
 import { isPathAtOrUnder, prunePins, rebasePath, rebasePins, type SortOrder } from "./pins";
 import type { CounterMode } from "./counters";
 import { printNote } from "./print";
@@ -63,6 +63,8 @@ interface MobileExplorerSettings {
 	notePreviewLines: number;
 	// Sub-settings of Show note preview (#1). Only used while it is on.
 	showNotePreviewThumbnails: boolean;
+	// Most thumbnails per note row, 1 to 4, spread across the note (#1).
+	notePreviewThumbnailMax: number;
 	showNotePreviewTags: boolean;
 	showNotePreviewAliases: boolean;
 	// Excerpt for TXT, JSON and similar files (#1). Only used while the master is on.
@@ -91,6 +93,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	previewPropertyKey: "",
 	notePreviewLines: 2,
 	showNotePreviewThumbnails: true,
+	notePreviewThumbnailMax: 4,
 	showNotePreviewTags: true,
 	showNotePreviewAliases: true,
 	showNotePreviewTextFiles: true,
@@ -373,6 +376,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		if (typeof this.settings.previewPropertyKey !== "string")
 			this.settings.previewPropertyKey = "";
 		this.settings.notePreviewLines = clampPreviewLines(this.settings.notePreviewLines);
+		this.settings.notePreviewThumbnailMax = clampThumbnailMax(this.settings.notePreviewThumbnailMax);
 		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "showNotePreviewTextFiles"] as const) {
 			if (typeof this.settings[key] !== "boolean") this.settings[key] = true;
 		}
@@ -655,12 +659,25 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Preview thumbnails")
-			.setDesc("Show up to 3 small images from inside each note.")
+			.setDesc("Show small images from inside each note.")
 			.addToggle((toggle) =>
 				toggle
 					.setValue(this.plugin.settings.showNotePreviewThumbnails)
 					.onChange(async (value) => {
 						this.plugin.settings.showNotePreviewThumbnails = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Max thumbnails")
+			.setDesc("How many images to show per note, 1 to 4. They are picked across the whole note.")
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOptions({ "1": "1", "2": "2", "3": "3", "4": "4" })
+					.setValue(String(this.plugin.settings.notePreviewThumbnailMax))
+					.onChange(async (value) => {
+						this.plugin.settings.notePreviewThumbnailMax = clampThumbnailMax(Number(value));
 						await this.plugin.saveSettings();
 					})
 			);
