@@ -14,6 +14,14 @@ import {
 import type MobileExplorerPlugin from "./main";
 import { isPathAtOrUnder, sortEntries, type SortOrder } from "./pins";
 import { isShownFile } from "./filters";
+import {
+	countCurrent,
+	countRecursive,
+	folderBadgeText,
+	headerSubtitle,
+	type CountNode,
+	type CounterMode,
+} from "./counters";
 
 const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
 	{ order: "alphabetical", label: "File name (A to Z)" },
@@ -1143,7 +1151,19 @@ export class MobileExplorerView extends ItemView {
 		const folder = this.app.vault.getAbstractFileByPath(folderPath);
 		if (!el || !(folder instanceof TFolder)) return;
 		const countEl = el.querySelector(".mobile-explorer-item-count");
-		if (countEl) countEl.textContent = String(this.visibleChildCount(folder));
+		const text = this.folderCountLabel(folder);
+		if (!text) {
+			countEl?.remove();
+			return;
+		}
+		if (countEl) countEl.textContent = text;
+		else {
+			const badge = el.createDiv("mobile-explorer-item-count");
+			badge.textContent = text;
+			// place before chevron if present
+			const chevron = el.querySelector(".mobile-explorer-item-chevron");
+			if (chevron) el.insertBefore(badge, chevron);
+		}
 	}
 
 	private isCurrentFolderAtOrUnder(path: string): boolean {
@@ -1560,26 +1580,23 @@ export class MobileExplorerView extends ItemView {
 		newNoteBtn.addEventListener("click", () => void this.createNewNote());
 
 		if (this.showingRecents) {
-			const allFiles = this.getAllVaultFiles();
-			const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
-			subtitle.textContent = `${allFiles.length} note${allFiles.length !== 1 ? "s" : ""}`;
-		} else {
-			const hide = !!this.plugin.settings.hideAttachments;
-			const children = this.currentFolder.children.filter(
-				(c) =>
-					c instanceof TFolder ||
-					(c instanceof TFile && isShownFile(c.name, hide))
+			const allFiles = this.getAllVaultFiles().filter((f) =>
+				isShownFile(f.name, !!this.plugin.settings.hideAttachments)
 			);
-			const folders = children.filter((c) => c instanceof TFolder);
-			const files = children.filter((c) => c instanceof TFile);
-			const parts: string[] = [];
-			if (folders.length > 0)
-				parts.push(`${folders.length} folder${folders.length !== 1 ? "s" : ""}`);
-			if (files.length > 0)
-				parts.push(`${files.length} note${files.length !== 1 ? "s" : ""}`);
-			if (parts.length > 0) {
+			const mode = (this.plugin.settings.counterMode ?? "current") as CounterMode;
+			if (mode !== "hidden") {
 				const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
-				subtitle.textContent = parts.join(", ");
+				subtitle.textContent = `${allFiles.length} note${allFiles.length !== 1 ? "s" : ""}`;
+			}
+		} else {
+			const mode = (this.plugin.settings.counterMode ?? "current") as CounterMode;
+			const tree = this.buildCountTree(this.currentFolder);
+			const counts =
+				mode === "recursive" ? countRecursive(tree) : countCurrent(tree);
+			const text = headerSubtitle(mode, counts, tree.folders.length > 0);
+			if (text) {
+				const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
+				subtitle.textContent = text;
 			}
 		}
 	}
@@ -1972,8 +1989,11 @@ export class MobileExplorerView extends ItemView {
 		const content = item.createDiv("mobile-explorer-item-content");
 		content.createDiv({ cls: "mobile-explorer-item-name", text: folder.name });
 
-		const count = item.createDiv("mobile-explorer-item-count");
-		count.textContent = String(this.visibleChildCount(folder));
+		const label = this.folderCountLabel(folder);
+		if (label) {
+			const count = item.createDiv("mobile-explorer-item-count");
+			count.textContent = label;
+		}
 
 		const chevron = item.createDiv("mobile-explorer-item-chevron");
 		setIcon(chevron, "chevron-right");
@@ -2993,15 +3013,25 @@ export class MobileExplorerView extends ItemView {
 		return fullPath;
 	}
 
-	/** Number of children shown in the list (respects hideAttachments). */
-	private visibleChildCount(folder: TFolder): number {
+	/** Build a CountNode tree for counter modes, respecting hideAttachments. */
+	private buildCountTree(folder: TFolder): CountNode {
 		const hide = !!this.plugin.settings.hideAttachments;
-		let n = 0;
+		const folders: CountNode[] = [];
+		const files: string[] = [];
 		for (const c of folder.children) {
-			if (c instanceof TFolder) n++;
-			else if (c instanceof TFile && isShownFile(c.name, hide)) n++;
+			if (c instanceof TFolder) folders.push(this.buildCountTree(c));
+			else if (c instanceof TFile && isShownFile(c.name, hide)) files.push(c.name);
 		}
-		return n;
+		return { folders, files };
+	}
+
+	/** Badge text for a folder row, or empty when counters are hidden. */
+	private folderCountLabel(folder: TFolder): string {
+		const mode = (this.plugin.settings.counterMode ?? "current") as CounterMode;
+		if (mode === "hidden") return "";
+		const tree = this.buildCountTree(folder);
+		const counts = mode === "recursive" ? countRecursive(tree) : countCurrent(tree);
+		return folderBadgeText(mode, counts);
 	}
 
 	private getSortedChildren(folder: TFolder): TAbstractFile[] {

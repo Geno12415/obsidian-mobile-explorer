@@ -80,10 +80,11 @@ docs/            # التوثيق ده
 
 ## سجل الإصدارات
 
-### بعد 1.0.54 — 2026-12-29 (#14 + #3 — محلي، لسه متدفعش)
-- **#14:** خيار «Pinned notes above folders» في قايمة زرار الترتيب (✓)، مقفول افتراضيًا، محفوظ في data.json.
-- **#3:** إعداد «Hide attachments and non-Markdown files» — يخفي الصور/الفيديو/الصوت/PDF/الأرشيف؛ المجلدات و Markdown و Canvas و Base تفضل. العدّاد يحسب الظاهر بس.
-- ملفات: `src/pins.ts`, `src/filters.ts`, `src/main.ts`, `src/view.ts`, `tests/pins.test.ts`, `tests/filters.test.ts`.
+### بعد 1.0.54 — 2026-12-29 (#14 + #3 + #4 — محلي، لسه متدفعش)
+- **#14:** «Pinned notes above folders» في قايمة الترتيب.
+- **#3:** «Hide attachments…» في الإعدادات.
+- **#4:** «Folder counter»: This folder only / Including subfolders / Hidden. العدّاد يحترم إخفاء المرفقات.
+- ملفات: pins, filters, counters, main, view + tests.
 
 ### بعد 1.0.53 — 2026-12-29 (فقاعة النقل تحت الدرج)
 - المشكلة (بلاغه بصورة): وانت بتسحب نوتة، الدرج الجانبي بيغطي فقاعة النقل.

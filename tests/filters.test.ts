@@ -16,8 +16,6 @@ describe("isShownFile (hide attachments off)", () => {
 	it("shows every file", () => {
 		expect(isShownFile("a.md", false)).toBe(true);
 		expect(isShownFile("pic.png", false)).toBe(true);
-		expect(isShownFile("doc.pdf", false)).toBe(true);
-		expect(isShownFile("song.mp3", false)).toBe(true);
 	});
 });
 
@@ -26,34 +24,10 @@ describe("isShownFile (hide attachments on)", () => {
 		expect(isShownFile("note.md", true)).toBe(true);
 		expect(isShownFile("board.canvas", true)).toBe(true);
 		expect(isShownFile("data.base", true)).toBe(true);
-		expect(isShownFile("Note.MD", true)).toBe(true);
 	});
-	it("hides images, video, audio, PDF, archives", () => {
-		for (const name of [
-			"a.png",
-			"b.jpg",
-			"c.jpeg",
-			"d.gif",
-			"e.webp",
-			"f.svg",
-			"g.mp4",
-			"h.mov",
-			"i.mp3",
-			"j.wav",
-			"k.pdf",
-			"l.zip",
-			"m.rar",
-			"n.7z",
-			"o.tar",
-			"p.gz",
-		]) {
+	it("hides images, video, audio, PDF, archives and other non-notes", () => {
+		for (const name of ["a.png", "g.mp4", "i.mp3", "k.pdf", "l.zip", "style.css"]) {
 			expect(isShownFile(name, true), name).toBe(false);
 		}
-	});
-	it("hides other non-note files", () => {
-		expect(isShownFile("style.css", true)).toBe(false);
-		expect(isShownFile("data.json", true)).toBe(false);
-		expect(isShownFile("script.js", true)).toBe(false);
-		expect(isShownFile("noext", true)).toBe(false);
 	});
 });

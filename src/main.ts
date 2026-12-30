@@ -12,6 +12,7 @@ import {
 } from "obsidian";
 import { MobileExplorerView, VIEW_TYPE } from "./view";
 import { isPathAtOrUnder, prunePins, rebasePath, rebasePins, type SortOrder } from "./pins";
+import type { CounterMode } from "./counters";
 import { printNote } from "./print";
 
 interface Shortcut {
@@ -32,11 +33,12 @@ interface MobileExplorerSettings {
 	showRecents: boolean;
 	// Hide attachments and non-Markdown files in the list (#3). Off by default.
 	hideAttachments: boolean;
+	// How folder/header counts are shown (#4). Default keeps existing UI.
+	counterMode: CounterMode;
 	// Notes pinned to the top of their own folder (#2). Paths, synced in
 	// data.json so every device sees the same pins (owner decision).
 	pinned: string[];
-	// When true, pinned notes sort above folders (#14). Global, off by default
-	// so existing behaviour (folders first, then pinned) is unchanged.
+	// When true, pinned notes sort above folders (#14). Global, off by default.
 	pinnedAboveFolders: boolean;
 }
 
@@ -46,6 +48,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	autoReveal: false,
 	showRecents: true,
 	hideAttachments: false,
+	counterMode: "current",
 	pinned: [],
 	pinnedAboveFolders: false,
 };
@@ -258,6 +261,12 @@ export default class MobileExplorerPlugin extends Plugin {
 		if (!Array.isArray(this.settings.pinned)) this.settings.pinned = [];
 		if (typeof this.settings.hideAttachments !== "boolean")
 			this.settings.hideAttachments = false;
+		if (
+			this.settings.counterMode !== "current" &&
+			this.settings.counterMode !== "recursive" &&
+			this.settings.counterMode !== "hidden"
+		)
+			this.settings.counterMode = "current";
 		if (typeof this.settings.pinnedAboveFolders !== "boolean")
 			this.settings.pinnedAboveFolders = false;
 	}
@@ -316,11 +325,16 @@ export default class MobileExplorerPlugin extends Plugin {
 		}
 	}
 
-	/** Global: pinned notes above folders in every folder list (#14). */
 	async setPinnedAboveFolders(on: boolean) {
 		this.settings.pinnedAboveFolders = on;
 		await this.saveData(this.settings);
 		for (const view of this.getViews()) view.onSortChanged();
+	}
+
+	async setCounterMode(mode: CounterMode) {
+		this.settings.counterMode = mode;
+		await this.saveData(this.settings);
+		for (const view of this.getViews()) view.onSettingsChanged();
 	}
 
 	private printNoteSafely(file: TFile) {
@@ -335,7 +349,7 @@ export default class MobileExplorerPlugin extends Plugin {
 	}
 
 	/** Open explorer views, skipping leaves that are still deferred. */
-	private getViews(): MobileExplorerView[] {
+	getViews(): MobileExplorerView[] {
 		return this.app.workspace
 			.getLeavesOfType(VIEW_TYPE)
 			.map((leaf) => leaf.view)
@@ -465,7 +479,25 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					.onChange(async (value) => {
 						this.plugin.settings.hideAttachments = value;
 						await this.plugin.saveSettings();
+						for (const view of this.plugin.getViews()) view.onSettingsChanged();
 					})
+			);
+
+		new Setting(containerEl)
+			.setName("Folder counter")
+			.setDesc(
+				"How item counts appear on folders and in the header. " +
+					"Recursive includes everything inside subfolders."
+			)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption("current", "This folder only")
+					.addOption("recursive", "Including subfolders")
+					.addOption("hidden", "Hidden")
+					.setValue(this.plugin.settings.counterMode ?? "current")
+					.onChange((value) =>
+						void this.plugin.setCounterMode(value as import("./counters").CounterMode)
+					)
 			);
 
 		new Setting(containerEl)
