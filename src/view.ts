@@ -15,7 +15,7 @@ import type MobileExplorerPlugin from "./main";
 import { isPathAtOrUnder, isSizeOrder, sortEntries, splitPinnedNotes, type SortOrder } from "./pins";
 import { isShownFile } from "./filters";
 import { newNoteContent, noteTitleFromPath } from "./newFile";
-import { attachmentCount, folderSize, formatSize, showsFileStats, type SizeNode } from "./sizes";
+import { attachmentCount, folderSize, formatSize, metaExtension, showsFileStats, type SizeNode } from "./sizes";
 import {
 	countCurrent,
 	countRecursive,
@@ -2106,8 +2106,8 @@ export class MobileExplorerView extends ItemView {
 
 		const metaParts: string[] = [];
 		metaParts.push(this.formatDate(file.stat.mtime));
-		const ext = file.extension;
-		if (ext && ext !== "md") metaParts.push(ext.toUpperCase());
+		const ext = metaExtension(file.extension, !!this.plugin.settings.showNoteExtension);
+		if (ext) metaParts.push(ext);
 		if (this.plugin.settings.showFileSize) metaParts.push(formatSize(file.stat.size));
 		if (this.plugin.settings.showAttachmentCount) {
 			const embeds = this.app.metadataCache.getFileCache(file)?.embeds ?? [];

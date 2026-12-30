@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isSizeOrder, sortEntries, type Entry } from "../src/pins";
-import { attachmentCount, folderSize, formatSize, showsFileStats, type SizeNode } from "../src/sizes";
+import { attachmentCount, folderSize, formatSize, metaExtension, showsFileStats, type SizeNode } from "../src/sizes";
+import { isShownFile } from "../src/filters";
 
 describe("folder size (#5)", () => {
 	const tree: SizeNode = {
@@ -40,6 +41,27 @@ describe("attachment count (#5)", () => {
 	});
 	it("is 0 with no embeds", () => {
 		expect(attachmentCount([])).toBe(0);
+	});
+});
+
+describe("extension in the meta line (#22)", () => {
+	it("off: Markdown notes show no extension, other files still show theirs", () => {
+		expect(metaExtension("md", false)).toBeNull();
+		expect(metaExtension("pdf", false)).toBe("PDF");
+		expect(metaExtension("canvas", false)).toBe("CANVAS");
+	});
+	it("on: Markdown notes show MD, other files are unchanged", () => {
+		expect(metaExtension("md", true)).toBe("MD");
+		expect(metaExtension("pdf", true)).toBe("PDF");
+	});
+	it("files with no extension show nothing, on or off", () => {
+		expect(metaExtension("", false)).toBeNull();
+		expect(metaExtension("", true)).toBeNull();
+	});
+	it("with hide attachments on, attachments stay hidden and notes still get MD", () => {
+		expect(isShownFile("photo.png", true)).toBe(false);
+		expect(isShownFile("Aug 30.md", true)).toBe(true);
+		expect(metaExtension("md", true)).toBe("MD");
 	});
 });
 

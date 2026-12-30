@@ -49,6 +49,9 @@ interface MobileExplorerSettings {
 	showFileSize: boolean;
 	// Show how many attachments each note embeds (#5). Off by default.
 	showAttachmentCount: boolean;
+	// Show "MD" on Markdown notes in the row meta line, like "PDF" on other
+	// files (#22). Off by default so nothing changes for existing users.
+	showNoteExtension: boolean;
 	// New notes start with the file name as H1 plus a created date in YAML
 	// (#7). Off by default; existing notes are never touched.
 	newNoteH1AndCreated: boolean;
@@ -68,6 +71,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	pinnedAboveFolders: false,
 	showFileSize: false,
 	showAttachmentCount: false,
+	showNoteExtension: false,
 	newNoteH1AndCreated: false,
 	showLastModified: false,
 };
@@ -339,6 +343,8 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.showFileSize = false;
 		if (typeof this.settings.showAttachmentCount !== "boolean")
 			this.settings.showAttachmentCount = false;
+		if (typeof this.settings.showNoteExtension !== "boolean")
+			this.settings.showNoteExtension = false;
 		if (typeof this.settings.newNoteH1AndCreated !== "boolean")
 			this.settings.newNoteH1AndCreated = false;
 		if (typeof this.settings.showLastModified !== "boolean")
@@ -574,6 +580,17 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 				toggle.setValue(this.plugin.settings.showAttachmentCount).onChange(async (value) => {
 					this.plugin.settings.showAttachmentCount = value;
 					await this.plugin.saveSettings();
+				})
+			);
+
+		new Setting(containerEl)
+			.setName("Show extension on Markdown notes")
+			.setDesc("Show the extension on Markdown notes in the row meta line, like PDF on other files.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.showNoteExtension).onChange(async (value) => {
+					this.plugin.settings.showNoteExtension = value;
+					await this.plugin.saveSettings();
+					for (const view of this.plugin.getViews()) view.onSettingsChanged();
 				})
 			);
 
