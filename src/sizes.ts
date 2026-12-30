@@ -47,12 +47,12 @@ export function attachmentCount(resolvedPaths: (string | null)[]): number {
 }
 
 /**
- * File type shown in a file row's meta line (#22). Other files always show
- * theirs, e.g. "PDF". Markdown notes show "MD" only when the option is on.
+ * File type shown in a file row's meta line. Only Markdown notes can show it
+ * ("MD", #22, when the option is on). Other files' type is no longer in the
+ * meta line: it is the label on the title line (#25), so it never appears here.
  */
 export function metaExtension(ext: string, showNoteExtension: boolean): string | null {
-	if (!ext) return null;
-	if (ext !== "md") return ext.toUpperCase();
+	if (ext !== "md") return null;
 	return showNoteExtension ? "MD" : null;
 }
 

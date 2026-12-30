@@ -35,6 +35,7 @@ import {
 	splitPreviewParts,
 } from "./preview";
 import { buildThumbGrid } from "./thumbGrid";
+import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import {
 	invalidateNotePreview,
 	loadNotePreview,
@@ -2167,6 +2168,27 @@ export class MobileExplorerView extends ItemView {
 		setIcon(item.createDiv("mobile-explorer-item-pin"), "pin");
 	}
 
+	/**
+	 * The title line of a file row (#25): file-type icon at the start side, the
+	 * name in the middle (it truncates first), and the type label at the end
+	 * side for non-Markdown files. Both extras are optional settings. The line
+	 * is a flex row with overflow hidden, so the name is cut before the label
+	 * and the row sits beside the floated thumbnail grid, as the name did.
+	 */
+	private renderFileTitle(content: HTMLElement, file: TFile) {
+		const settings = this.plugin.settings;
+		const title = content.createDiv("mobile-explorer-item-title");
+		if (settings.showFileTypeIcon) {
+			const icon = title.createSpan("mobile-explorer-item-type-icon");
+			setIcon(icon, fileTypeIcon(file.extension));
+		}
+		title.createDiv({ cls: "mobile-explorer-item-name", text: file.basename });
+		const label = settings.showFileTypeLabel ? fileTypeLabel(file.extension) : null;
+		if (label) {
+			title.createSpan({ cls: "mobile-explorer-item-type-label", text: label });
+		}
+	}
+
 	private renderFileItem(container: HTMLElement, file: TFile): HTMLElement {
 		const item = container.createDiv({
 			cls: "mobile-explorer-item is-file",
@@ -2187,7 +2209,7 @@ export class MobileExplorerView extends ItemView {
 		}
 
 		const content = item.createDiv("mobile-explorer-item-content");
-		content.createDiv({ cls: "mobile-explorer-item-name", text: file.basename });
+		this.renderFileTitle(content, file);
 		this.renderPinMarker(item, file);
 
 		const metaParts: string[] = [];

@@ -54,6 +54,10 @@ interface MobileExplorerSettings {
 	// Show "MD" on Markdown notes in the row meta line, like "PDF" on other
 	// files (#22). Off by default so nothing changes for existing users.
 	showNoteExtension: boolean;
+	// Show a file-type icon at the start of each file row's title (#25). On by default.
+	showFileTypeIcon: boolean;
+	// Show the uppercase type label (PDF, CANVAS...) at the end of a file row's title (#25). On by default.
+	showFileTypeLabel: boolean;
 	// Show the first lines of each note in the list, with tags, aliases,
 	// and the first embedded image (#1). Off by default.
 	showNotePreview: boolean;
@@ -89,6 +93,8 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	showFileSize: false,
 	showAttachmentCount: false,
 	showNoteExtension: false,
+	showFileTypeIcon: true,
+	showFileTypeLabel: true,
 	showNotePreview: false,
 	previewPropertyKey: "",
 	notePreviewLines: 2,
@@ -371,6 +377,10 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.showAttachmentCount = false;
 		if (typeof this.settings.showNoteExtension !== "boolean")
 			this.settings.showNoteExtension = false;
+		if (typeof this.settings.showFileTypeIcon !== "boolean")
+			this.settings.showFileTypeIcon = true;
+		if (typeof this.settings.showFileTypeLabel !== "boolean")
+			this.settings.showFileTypeLabel = true;
 		if (typeof this.settings.showNotePreview !== "boolean")
 			this.settings.showNotePreview = false;
 		if (typeof this.settings.previewPropertyKey !== "string")
@@ -620,10 +630,32 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Show extension on Markdown notes")
-			.setDesc("Show the extension on Markdown notes in the row meta line, like PDF on other files.")
+			.setDesc("Show the extension on Markdown notes in the row meta line.")
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.showNoteExtension).onChange(async (value) => {
 					this.plugin.settings.showNoteExtension = value;
+					await this.plugin.saveSettings();
+					for (const view of this.plugin.getViews()) view.onSettingsChanged();
+				})
+			);
+
+		new Setting(containerEl)
+			.setName("Show file type icon")
+			.setDesc("Show a small file-type icon at the start of each file's title in the list.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.showFileTypeIcon).onChange(async (value) => {
+					this.plugin.settings.showFileTypeIcon = value;
+					await this.plugin.saveSettings();
+					for (const view of this.plugin.getViews()) view.onSettingsChanged();
+				})
+			);
+
+		new Setting(containerEl)
+			.setName("Show file type label")
+			.setDesc("Show the file type at the end of the title of files that are not Markdown notes.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.showFileTypeLabel).onChange(async (value) => {
+					this.plugin.settings.showFileTypeLabel = value;
 					await this.plugin.saveSettings();
 					for (const view of this.plugin.getViews()) view.onSettingsChanged();
 				})

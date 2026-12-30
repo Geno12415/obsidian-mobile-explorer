@@ -45,14 +45,19 @@ describe("attachment count (#5)", () => {
 });
 
 describe("extension in the meta line (#22)", () => {
-	it("off: Markdown notes show no extension, other files still show theirs", () => {
+	it("off: Markdown notes show no extension", () => {
 		expect(metaExtension("md", false)).toBeNull();
-		expect(metaExtension("pdf", false)).toBe("PDF");
-		expect(metaExtension("canvas", false)).toBe("CANVAS");
 	});
-	it("on: Markdown notes show MD, other files are unchanged", () => {
+	it("on: Markdown notes show MD", () => {
 		expect(metaExtension("md", true)).toBe("MD");
-		expect(metaExtension("pdf", true)).toBe("PDF");
+	});
+	it("other files never show their type in the meta line (#25), on or off", () => {
+		expect(metaExtension("pdf", false)).toBeNull();
+		expect(metaExtension("canvas", false)).toBeNull();
+		expect(metaExtension("txt", false)).toBeNull();
+		expect(metaExtension("json", true)).toBeNull();
+		expect(metaExtension("pdf", true)).toBeNull();
+		expect(metaExtension("canvas", true)).toBeNull();
 	});
 	it("files with no extension show nothing, on or off", () => {
 		expect(metaExtension("", false)).toBeNull();
