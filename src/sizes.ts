@@ -30,14 +30,17 @@ export function formatSize(bytes: number): string {
 	return `${rounded} ${units[unit]}`;
 }
 
-const NOTE_EXTENSIONS = new Set(["", "md", "canvas", "base"]);
+// Note types, not attachments. Canvas and Base are left out pending the owner's call.
+const NOTE_EXTENSIONS = new Set(["md", "canvas", "base"]);
 
-/** Distinct non-Markdown files among a note's embed links (Obsidian's embeds[].link). */
-export function attachmentCount(embedLinks: string[]): number {
+/**
+ * Distinct non-note files among a note's embeds. Takes each embed already
+ * resolved to the path of the file it opens, or null when it opens nothing.
+ */
+export function attachmentCount(resolvedPaths: (string | null)[]): number {
 	const targets = new Set<string>();
-	for (const link of embedLinks) {
-		const target = link.split(/[#|]/)[0];
-		if (!NOTE_EXTENSIONS.has(fileExtension(target))) targets.add(target);
+	for (const path of resolvedPaths) {
+		if (path && !NOTE_EXTENSIONS.has(fileExtension(path))) targets.add(path);
 	}
 	return targets.size;
 }

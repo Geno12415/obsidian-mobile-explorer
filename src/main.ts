@@ -275,7 +275,8 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.counterMode = "current";
 		if (typeof this.settings.pinnedAboveFolders !== "boolean")
 			this.settings.pinnedAboveFolders = false;
-		if (typeof this.settings.showFileSize !== "boolean") this.settings.showFileSize = false;
+		if (typeof this.settings.showFileSize !== "boolean")
+			this.settings.showFileSize = false;
 		if (typeof this.settings.showAttachmentCount !== "boolean")
 			this.settings.showAttachmentCount = false;
 	}
@@ -494,7 +495,7 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Show file size")
-			.setDesc("Show each file's size on its row. Off by default.")
+			.setDesc("Show each file's size on its row.")
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.showFileSize).onChange(async (value) => {
 					this.plugin.settings.showFileSize = value;
@@ -504,7 +505,7 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Show attachment count")
-			.setDesc("Show how many images and other files each note embeds. Off by default.")
+			.setDesc("Show how many images and other files each note embeds.")
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.showAttachmentCount).onChange(async (value) => {
 					this.plugin.settings.showAttachmentCount = value;

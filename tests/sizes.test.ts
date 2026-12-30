@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sortEntries, type Entry } from "../src/pins";
+import { isSizeOrder, sortEntries, type Entry } from "../src/pins";
 import { attachmentCount, folderSize, formatSize, type SizeNode } from "../src/sizes";
 
 describe("folder size (#5)", () => {
@@ -32,11 +32,11 @@ describe("file size text (#5)", () => {
 });
 
 describe("attachment count (#5)", () => {
-	it("counts embedded non-Markdown files once each", () => {
-		expect(attachmentCount(["pic.png", "Other note", "doc.pdf", "pic.png", "Board.canvas", "Notes/x.md"])).toBe(2);
+	it("counts each embedded non-Markdown file once, by the file the link opens", () => {
+		expect(attachmentCount(["img/pic.png", "Other note.md", "doc.pdf", "img/pic.png", "Board.canvas"])).toBe(2);
 	});
-	it("ignores a heading or block part of the link", () => {
-		expect(attachmentCount(["doc.pdf#page=3", "doc.pdf"])).toBe(1);
+	it("skips embeds that point to no file", () => {
+		expect(attachmentCount([null, "doc.pdf", null])).toBe(1);
 	});
 	it("is 0 with no embeds", () => {
 		expect(attachmentCount([])).toBe(0);
@@ -59,5 +59,11 @@ describe("sort by size (#5)", () => {
 	});
 	it("breaks size ties by name", () => {
 		expect(names(sortEntries([sized("b.md", 1), sized("a.md", 1)], "bySize", new Set()))).toEqual(["a.md", "b.md"]);
+	});
+});
+
+describe("size sort orders", () => {
+	it("knows which orders sort by size", () => {
+		expect([isSizeOrder("bySize"), isSizeOrder("bySizeReverse"), isSizeOrder("alphabetical")]).toEqual([true, true, false]);
 	});
 });

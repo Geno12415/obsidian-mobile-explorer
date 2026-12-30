@@ -11,6 +11,10 @@ export type SortOrder =
 	| "bySize"
 	| "bySizeReverse";
 
+export function isSizeOrder(order: SortOrder): boolean {
+	return order === "bySize" || order === "bySizeReverse";
+}
+
 export interface Entry {
 	path: string;
 	name: string;
@@ -70,7 +74,7 @@ export function sortEntries<T extends Entry>(
 	};
 
 	const compareFolders = (a: T, b: T): number => {
-		if (order === "bySize" || order === "bySizeReverse") return compareNotes(a, b);
+		if (isSizeOrder(order)) return compareNotes(a, b);
 		return order === "alphabeticalReverse" ? byName(b, a) : byName(a, b);
 	};
 

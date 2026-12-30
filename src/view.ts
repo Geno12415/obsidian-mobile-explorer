@@ -12,7 +12,7 @@ import {
 	setTooltip,
 } from "obsidian";
 import type MobileExplorerPlugin from "./main";
-import { isPathAtOrUnder, sortEntries, type SortOrder } from "./pins";
+import { isPathAtOrUnder, isSizeOrder, sortEntries, type SortOrder } from "./pins";
 import { isShownFile } from "./filters";
 import { attachmentCount, folderSize, formatSize, type SizeNode } from "./sizes";
 import {
@@ -2053,7 +2053,11 @@ export class MobileExplorerView extends ItemView {
 		if (this.plugin.settings.showFileSize) metaParts.push(formatSize(file.stat.size));
 		if (this.plugin.settings.showAttachmentCount) {
 			const embeds = this.app.metadataCache.getFileCache(file)?.embeds ?? [];
-			const n = attachmentCount(embeds.map((e) => e.link));
+			const n = attachmentCount(
+				embeds.map(
+					(e) => this.app.metadataCache.getFirstLinkpathDest(e.link.split(/[#|]/)[0], file.path)?.path ?? null
+				)
+			);
 			if (n > 0) metaParts.push(n === 1 ? "1 attachment" : `${n} attachments`);
 		}
 		content.createDiv({
@@ -3056,7 +3060,13 @@ export class MobileExplorerView extends ItemView {
 	private getSortedChildren(folder: TFolder): TAbstractFile[] {
 		const hide = !!this.plugin.settings.hideAttachments;
 		const order = this.plugin.settings.sortOrder ?? "alphabetical";
-		const bySize = order === "bySize" || order === "bySizeReverse";
+		const bySize = isSizeOrder(order);
+		const sizeOf = (file: TAbstractFile): number | undefined => {
+			if (!bySize) return undefined;
+			if (file instanceof TFile) return file.stat.size;
+			if (file instanceof TFolder) return folderSize(this.buildSizeTree(file), hide);
+			return 0;
+		};
 		const entries = folder.children
 			.filter(
 				(file) =>
@@ -3070,13 +3080,7 @@ export class MobileExplorerView extends ItemView {
 				isFolder: file instanceof TFolder,
 				mtime: file instanceof TFile ? file.stat.mtime : 0,
 				ctime: file instanceof TFile ? file.stat.ctime : 0,
-				size: !bySize
-					? undefined
-					: file instanceof TFile
-						? file.stat.size
-						: file instanceof TFolder
-							? folderSize(this.buildSizeTree(file), hide)
-							: 0,
+				size: sizeOf(file),
 			}));
 		const above = !!this.plugin.settings.pinnedAboveFolders;
 		return sortEntries(entries, order, this.plugin.pinnedSet(), above).map((e) => e.file);
