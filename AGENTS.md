@@ -39,6 +39,12 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - Only work on what the owner asked for. Do not start unrelated tickets.
 - Run lint, tests and build locally before pushing, because every push to `main` that changes code releases automatically.
 
+### 0.4c Docs must always reflect every decision (owner rule, 2026-12-30)
+- Any decision, agreement, spec change, cancellation, or conversation outcome you learn about (from the owner, a ticket comment, a screenshot discussion, or another agent) must be written into `docs/README.md` (the decisions / ticket-status section) as part of your work, in the same session. If the docs predate the decision, update the docs first, then build.
+- This applies even when you did not build anything: if you only learned a decision (for example "feature X cancelled", "Y approved but not built", "use 3 lines by default"), record it with its date.
+- Before starting a ticket: read the ticket and all its comments AND the decisions section in `docs/README.md`. If they disagree, the newest owner decision wins; fix the older text.
+- Docs-only commits use `[skip ci]`; code commits include their docs update in the same commit.
+
 ### 0.5 Known platform facts (save the next agent a week)
 - Obsidian 1.16+ on Android draws the sidebar in its own WebView (`body.is-sidebar-web-view`, `has-native-chrome`). The vault-name bar and the bottom tab selector are **native Android UI**, not DOM: no plugin can hide them. Our root title is hidden there instead (`is-native-duplicate`, 1.0.51). Ten attempts (1.0.35-1.0.50) failed before this was proven with the `Header diagnostic` command.
 - Use the drawer's own `ownerDocument` for drawer DOM queries, not `activeDocument`.
