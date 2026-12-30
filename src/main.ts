@@ -416,6 +416,23 @@ export default class MobileExplorerPlugin extends Plugin {
 		await this.persistPins(pin ? [...rest, path] : rest);
 	}
 
+	/** Pin or unpin many files in one save and one redraw (selection bar, #6). */
+	async setPinnedMany(paths: string[], pin: boolean) {
+		const next = new Set(this.settings.pinned);
+		let changed = false;
+		for (const path of paths) {
+			if (pin) {
+				if (!next.has(path)) {
+					next.add(path);
+					changed = true;
+				}
+			} else if (next.delete(path)) {
+				changed = true;
+			}
+		}
+		if (changed) await this.persistPins([...next]);
+	}
+
 	/** Save a new pin list (no-op when unchanged) and redraw the views. */
 	private async persistPins(next: string[]) {
 		if (next === this.settings.pinned) return;

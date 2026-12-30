@@ -42,6 +42,7 @@ import {
 	peekNotePreview,
 	type NotePreview,
 } from "./previewCache";
+import { allRowsSelected, selectionPinPlan } from "./selection";
 
 const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
 	{ order: "alphabetical", label: "File name (A to Z)" },
@@ -1775,12 +1776,71 @@ export class MobileExplorerView extends ItemView {
 			text: `${count} selected`,
 		});
 		const actions = titleRow.createDiv("mobile-explorer-actions");
+		// Select all / Deselect all (#6), like FTA's selection header. Acts
+		// on the rows currently in the list; Recents rows are not tracked in
+		// itemEls, so the button only appears in the folder view.
+		const renderedPaths = [...this.itemEls.keys()];
+		if (renderedPaths.length > 0) {
+			const allSelected = allRowsSelected(renderedPaths, this.selectedPaths);
+			const selectAllBtn = actions.createDiv("mobile-explorer-action-btn");
+			setIcon(selectAllBtn, allSelected ? "list-x" : "list-checks");
+			if (this.isDesktop) {
+				setTooltip(selectAllBtn, allSelected ? "Deselect all" : "Select all", {
+					placement: "bottom",
+				});
+			}
+			selectAllBtn.addEventListener("click", () => {
+				if (allSelected) {
+					this.exitSelectionMode();
+					return;
+				}
+				for (const path of renderedPaths) {
+					if (this.selectedPaths.has(path)) continue;
+					this.selectedPaths.add(path);
+					this.itemEls.get(path)?.addClass("is-selected");
+				}
+				this.renderHeader();
+			});
+		}
 		const moveBtn = actions.createDiv("mobile-explorer-action-btn");
 		setIcon(moveBtn, "folder-input");
 		moveBtn.addEventListener("click", () => {
 			if (this.selectedPaths.size === 0) return;
 			this.promptMove(this.getSelectedItems());
 		});
+		// Pin / Unpin the selected files (#6). Folders are not pinnable; the
+		// plan flips to Unpin when every selected file is already pinned
+		// (FTA allFilesPinned/togglePinFiles). Exits selection afterwards,
+		// like Move and Delete.
+		const plan = selectionPinPlan(
+			this.getSelectedItems().map((f) => ({
+				path: f.path,
+				isFile: f instanceof TFile,
+			})),
+			this.plugin.pinnedSet()
+		);
+		if (plan.action !== "none") {
+			const pinBtn = actions.createDiv("mobile-explorer-action-btn");
+			setIcon(pinBtn, plan.action === "pin" ? "pin" : "pin-off");
+			if (this.isDesktop) {
+				setTooltip(pinBtn, plan.action === "pin" ? "Pin" : "Unpin", {
+					placement: "bottom",
+				});
+			}
+			pinBtn.addEventListener("click", () => {
+				const { action, paths } = plan;
+				void (async () => {
+					await this.plugin.setPinnedMany(paths, action === "pin");
+					const noun = paths.length === 1 ? "note" : "notes";
+					new Notice(
+						action === "pin"
+							? `Pinned ${paths.length} ${noun}`
+							: `Unpinned ${paths.length} ${noun}`
+					);
+					this.exitSelectionMode();
+				})();
+			});
+		}
 		const deleteBtn = actions.createDiv("mobile-explorer-action-btn");
 		setIcon(deleteBtn, "trash-2");
 		deleteBtn.addEventListener("click", () => {
@@ -2018,6 +2078,9 @@ export class MobileExplorerView extends ItemView {
 
 	private renderList(restorePath?: string) {
 		if (this.showingRecents) {
+			// Recents rows are not tracked; drop the folder rows still in the map
+			// so Select all never acts on rows that are not on screen (#6).
+			this.itemEls.clear();
 			this.renderRecentsInto(this.listEl);
 		} else {
 			this.renderFolderInto(this.listEl, this.currentFolder, restorePath);
