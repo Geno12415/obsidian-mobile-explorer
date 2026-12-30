@@ -1,6 +1,7 @@
 import {
 	DropdownComponent,
 	Notice,
+	addIcon,
 	Plugin,
 	PluginSettingTab,
 	Setting,
@@ -21,6 +22,7 @@ import { clampPreviewLines, clampThumbnailMax } from "./preview";
 import { isPathAtOrUnder, prunePins, rebasePath, rebasePins, type SortOrder } from "./pins";
 import type { CounterMode } from "./counters";
 import { printNote } from "./print";
+import { CUSTOM_ICON_SVG } from "./fileType";
 
 interface Shortcut {
 	folder: string;
@@ -158,6 +160,9 @@ export default class MobileExplorerPlugin extends Plugin {
 
 	async onload() {
 		await this.loadSettings();
+		for (const [iconId, svg] of Object.entries(CUSTOM_ICON_SVG)) {
+			addIcon(iconId, svg);
+		}
 		this.addSettingTab(new MobileExplorerSettingTab(this));
 
 		this.registerView(VIEW_TYPE, (leaf) => new MobileExplorerView(leaf, this));
