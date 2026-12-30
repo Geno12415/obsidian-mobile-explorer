@@ -9,13 +9,50 @@ const IMAGE_EXTENSIONS = new Set([
 	"png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif",
 ]);
 
+// Plain-text files that get an excerpt too (#1, TXT and JSON are required).
+const PLAIN_TEXT_EXTENSIONS = new Set([
+	"txt", "json", "csv", "log", "yaml", "yml", "ini",
+]);
+
 const EXCERPT_MAX_LENGTH = 300;
 // Only the beginning of a note is needed for the excerpt; this bounds the
 // regex work for long notes.
 const CONTENT_SCAN_LENGTH = 3000;
+// Text files: only the first 4 KB is turned into an excerpt.
+const PLAIN_TEXT_SCAN_LENGTH = 4000;
+/** Text files bigger than this are not read for the preview at all. */
+export const PLAIN_TEXT_MAX_BYTES = 1024 * 1024;
 
 export function isImageExtension(extension: string): boolean {
 	return IMAGE_EXTENSIONS.has(extension.toLowerCase());
+}
+
+export function isPlainTextExtension(extension: string): boolean {
+	return PLAIN_TEXT_EXTENSIONS.has(extension.toLowerCase());
+}
+
+/** Whether a file of this size is small enough to read for its excerpt. */
+export function canPreviewTextSize(sizeBytes: number): boolean {
+	return (
+		Number.isFinite(sizeBytes) &&
+		sizeBytes >= 0 &&
+		sizeBytes <= PLAIN_TEXT_MAX_BYTES
+	);
+}
+
+/**
+ * Excerpt of a plain-text file (TXT, JSON and similar). Only the first
+ * 4 KB is used, whitespace runs collapse to one space, and nothing is
+ * parsed, so JSON shows as its raw text. Content with NUL bytes looks
+ * binary and gives an empty excerpt.
+ */
+export function extractPlainTextExcerpt(content: string): string {
+	const head = content.slice(0, PLAIN_TEXT_SCAN_LENGTH);
+	if (head.includes("\u0000")) return "";
+	const excerpt = head.replace(/\s+/g, " ").trim();
+	return excerpt.length > EXCERPT_MAX_LENGTH
+		? excerpt.slice(0, EXCERPT_MAX_LENGTH)
+		: excerpt;
 }
 
 /** Plain text from Markdown: links keep their text, embeds and markup drop. */

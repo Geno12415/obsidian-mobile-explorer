@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+	canPreviewTextSize,
 	clampPreviewLines,
 	extractExcerpt,
+	extractPlainTextExcerpt,
 	formatPropertyValue,
 	getPropertyValue,
 	isImageExtension,
+	isPlainTextExtension,
+	PLAIN_TEXT_MAX_BYTES,
 	PreviewCacheStore,
 	pickPreviewImages,
 	stripMarkdown,
@@ -182,5 +186,54 @@ describe("preview cache store (#1)", () => {
 		expect(store.get("a.md", 1)).toBeNull();
 		store.clear();
 		expect(store.size).toBe(0);
+	});
+});
+
+describe("plain text extensions (#1)", () => {
+	it("accepts TXT and JSON, ignoring case", () => {
+		expect(isPlainTextExtension("txt")).toBe(true);
+		expect(isPlainTextExtension("JSON")).toBe(true);
+		expect(isPlainTextExtension("csv")).toBe(true);
+	});
+	it("rejects notes, images and other binaries", () => {
+		expect(isPlainTextExtension("md")).toBe(false);
+		expect(isPlainTextExtension("png")).toBe(false);
+		expect(isPlainTextExtension("pdf")).toBe(false);
+		expect(isPlainTextExtension("")).toBe(false);
+	});
+});
+
+describe("plain text size cap (#1)", () => {
+	it("reads files up to 1 MB", () => {
+		expect(PLAIN_TEXT_MAX_BYTES).toBe(1024 * 1024);
+		expect(canPreviewTextSize(0)).toBe(true);
+		expect(canPreviewTextSize(PLAIN_TEXT_MAX_BYTES)).toBe(true);
+	});
+	it("skips bigger, negative or unknown sizes without reading", () => {
+		expect(canPreviewTextSize(PLAIN_TEXT_MAX_BYTES + 1)).toBe(false);
+		expect(canPreviewTextSize(-1)).toBe(false);
+		expect(canPreviewTextSize(Number.NaN)).toBe(false);
+	});
+});
+
+describe("plain text excerpt (#1)", () => {
+	it("collapses JSON whitespace into one compact line, without parsing", () => {
+		const json = '{\n  "name": "Ali",\n\t"count": 2\n}';
+		expect(extractPlainTextExcerpt(json)).toBe('{ "name": "Ali", "count": 2 }');
+	});
+	it("keeps plain text words and drops blank lines at the start", () => {
+		expect(extractPlainTextExcerpt("\n\n  Hello\n\nworld  ")).toBe("Hello world");
+	});
+	it("caps the excerpt at 300 characters", () => {
+		expect(extractPlainTextExcerpt("a".repeat(500))).toHaveLength(300);
+	});
+	it("only looks at the first 4000 characters", () => {
+		expect(extractPlainTextExcerpt(" ".repeat(4000) + "hidden")).toBe("");
+	});
+	it("gives an empty excerpt for binary-looking content", () => {
+		expect(extractPlainTextExcerpt("PK\u0000\u0003 data")).toBe("");
+	});
+	it("gives an empty excerpt for an empty file", () => {
+		expect(extractPlainTextExcerpt("")).toBe("");
 	});
 });

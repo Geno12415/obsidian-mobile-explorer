@@ -25,9 +25,11 @@ import {
 	type CountNode,
 } from "./counters";
 import {
+	canPreviewTextSize,
 	clampPreviewLines,
 	getPropertyValue,
 	isImageExtension,
+	isPlainTextExtension,
 } from "./preview";
 import {
 	invalidateNotePreview,
@@ -1162,6 +1164,18 @@ export class MobileExplorerView extends ItemView {
 				}
 			})
 		);
+		// Text files have no metadata events, so their edits refresh here (#1).
+		this.registerEvent(
+			this.app.vault.on("modify", (file) => {
+				if (!(file instanceof TFile) || !isPlainTextExtension(file.extension)) {
+					return;
+				}
+				invalidateNotePreview(file.path);
+				if (this.isPathInCurrentFolder(file.path)) {
+					this.updateNotePreview(file);
+				}
+			})
+		);
 		this.registerEvent(
 			this.app.vault.on("create", (file) => {
 				if (this.isPathInCurrentFolder(file.path)) this.debouncedRefresh();
@@ -2190,7 +2204,7 @@ export class MobileExplorerView extends ItemView {
 			cls: "mobile-explorer-item-meta",
 			text: metaParts.join("  ·  "),
 		});
-		if (this.plugin.settings.showNotePreview && file.extension === "md") {
+		if (this.isPreviewableFile(file)) {
 			this.renderNotePreview(item, content, file);
 		}
 
@@ -2226,6 +2240,21 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	// --- Note preview (#1) ---
+
+	/**
+	 * Rows that get an excerpt: Markdown notes, and text files (TXT, JSON…)
+	 * when their sub-setting is on and the file is small enough to read.
+	 */
+	private isPreviewableFile(file: TFile): boolean {
+		const settings = this.plugin.settings;
+		if (!settings.showNotePreview) return false;
+		if (file.extension === "md") return true;
+		return (
+			settings.showNotePreviewTextFiles &&
+			isPlainTextExtension(file.extension) &&
+			canPreviewTextSize(file.stat.size)
+		);
+	}
 
 	/**
 	 * Fill a note row's preview: excerpt (1-3 lines), then the configured
@@ -2340,9 +2369,7 @@ export class MobileExplorerView extends ItemView {
 
 	/** Rebuild one row's preview after its note or metadata changed. */
 	private updateNotePreview(file: TFile) {
-		if (!this.plugin.settings.showNotePreview || file.extension !== "md") {
-			return;
-		}
+		if (!this.isPreviewableFile(file)) return;
 		const item = this.itemEls.get(file.path);
 		const content = item?.querySelector<HTMLElement>(
 			".mobile-explorer-item-content"

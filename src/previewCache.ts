@@ -7,7 +7,10 @@
 import { App, TFile, getAllTags, parseFrontMatterAliases } from "obsidian";
 import {
 	PreviewCacheStore,
+	canPreviewTextSize,
 	extractExcerpt,
+	extractPlainTextExcerpt,
+	isPlainTextExtension,
 	pickPreviewImages,
 } from "./preview";
 
@@ -71,6 +74,9 @@ async function buildNotePreview(
 	app: App,
 	mtime: number
 ): Promise<NotePreview> {
+	if (isPlainTextExtension(file.extension)) {
+		return buildTextPreview(file, app, mtime);
+	}
 	const metadata = app.metadataCache.getFileCache(file);
 	const content = await app.vault.cachedRead(file);
 	const preview: NotePreview = {
@@ -99,5 +105,28 @@ async function buildNotePreview(
 		});
 		preview.imagePaths = pickPreviewImages(resolved);
 	}
+	return preview;
+}
+
+/**
+ * Text files (TXT, JSON and similar) get only an excerpt: no metadata,
+ * tags, aliases or images. Files over the size cap are not read at all.
+ */
+async function buildTextPreview(
+	file: TFile,
+	app: App,
+	mtime: number
+): Promise<NotePreview> {
+	const preview: NotePreview = {
+		mtime,
+		excerpt: "",
+		tags: [],
+		aliases: [],
+		imagePaths: [],
+		frontmatter: null,
+	};
+	if (!canPreviewTextSize(file.stat.size)) return preview;
+	const content = await app.vault.read(file);
+	preview.excerpt = extractPlainTextExcerpt(content);
 	return preview;
 }

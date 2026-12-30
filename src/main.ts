@@ -65,6 +65,8 @@ interface MobileExplorerSettings {
 	showNotePreviewThumbnails: boolean;
 	showNotePreviewTags: boolean;
 	showNotePreviewAliases: boolean;
+	// Excerpt for TXT, JSON and similar files (#1). Only used while the master is on.
+	showNotePreviewTextFiles: boolean;
 	// New notes start with the file name as H1 plus a created date in YAML
 	// (#7). Off by default; existing notes are never touched.
 	newNoteH1AndCreated: boolean;
@@ -91,6 +93,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	showNotePreviewThumbnails: true,
 	showNotePreviewTags: true,
 	showNotePreviewAliases: true,
+	showNotePreviewTextFiles: true,
 	newNoteH1AndCreated: false,
 	showLastModified: false,
 };
@@ -370,7 +373,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		if (typeof this.settings.previewPropertyKey !== "string")
 			this.settings.previewPropertyKey = "";
 		this.settings.notePreviewLines = clampPreviewLines(this.settings.notePreviewLines);
-		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases"] as const) {
+		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "showNotePreviewTextFiles"] as const) {
 			if (typeof this.settings[key] !== "boolean") this.settings[key] = true;
 		}
 		if (typeof this.settings.newNoteH1AndCreated !== "boolean")
@@ -682,6 +685,21 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.showNotePreviewAliases)
 					.onChange(async (value) => {
 						this.plugin.settings.showNotePreviewAliases = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview text files (txt, JSON…)")
+			.setDesc(
+				"Show the start of .txt, .json and similar text files under their " +
+					"name, when note preview is on. Files over 1 MB are skipped."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showNotePreviewTextFiles)
+					.onChange(async (value) => {
+						this.plugin.settings.showNotePreviewTextFiles = value;
 						await this.plugin.saveSettings();
 					})
 			);
