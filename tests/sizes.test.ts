@@ -70,12 +70,12 @@ describe("size sort orders", () => {
 
 describe("refresh after leaving an edited note", () => {
 	const off = { showFileSize: false, showAttachmentCount: false, sortOrder: "alphabetical" as const };
-	it.each<[string, object, boolean]>([
+	it.each<[string, Parameters<typeof showsFileStats>[0], boolean]>([
 		["nothing size-related is on", off, false],
 		["file size is shown", { ...off, showFileSize: true }, true],
 		["attachment count is shown", { ...off, showAttachmentCount: true }, true],
 		["a size sort is active", { ...off, sortOrder: "bySizeReverse" }, true],
 	])("when %s", (_label, settings, expected) => {
-		expect(showsFileStats(settings as Parameters<typeof showsFileStats>[0])).toBe(expected);
+		expect(showsFileStats(settings)).toBe(expected);
 	});
 });

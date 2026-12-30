@@ -114,9 +114,9 @@ export class MobileExplorerView extends ItemView {
 	// connected and the guard lifts on its own.
 	private renameInput: HTMLInputElement | null = null;
 	private refreshDeferred = false;
-	/** Files modified since the user last left a note (#5). */
-	private editedPaths = new Set<string>();
-	private statsResolved = false;
+	/** A file was modified since the user last left a note (#5). */
+	private noteEdited = false;
+	private refreshedAfterFirstResolve = false;
 
 	private readonly isDesktop = Platform.isDesktop;
 	private selectedPaths = new Set<string>();
@@ -696,6 +696,8 @@ export class MobileExplorerView extends ItemView {
 			currentTab === true ||
 			(onScreen && internals.collapsed !== true && !drawerDisplayNone) ||
 			(onScreen && this.isViewInOpenDrawerDom());
+		// Opening the drawer after editing a note counts as leaving it (#5).
+		if (visible && onScreen) this.refreshEditedStats();
 		// Mark every header node in the document while hiding (a
 		// rebuilt or duplicate node cannot slip past), and unmark
 		// only nodes this instance marked. Guarded toggles only
@@ -1092,12 +1094,12 @@ export class MobileExplorerView extends ItemView {
 
 	/**
 	 * Size and attachment count (#5) update after the user leaves an edited
-	 * note, not on every keystroke (owner, 2026-12-30).
+	 * note (opens another note or the drawer), not on every keystroke (owner, 2026-12-30).
 	 */
 	private refreshEditedStats() {
-		if (this.editedPaths.size === 0) return;
+		if (!this.noteEdited) return;
 		// Any edit may change a subfolder's size, so do not filter by folder.
-		this.editedPaths.clear();
+		this.noteEdited = false;
 		if (showsFileStats(this.plugin.settings)) this.debouncedRefresh();
 	}
 
@@ -1106,14 +1108,14 @@ export class MobileExplorerView extends ItemView {
 	private registerVaultEvents() {
 		this.registerEvent(
 			this.app.vault.on("modify", (file) => {
-				if (file instanceof TFile) this.editedPaths.add(file.path);
+				if (file instanceof TFile) this.noteEdited = true;
 			})
 		);
 		// Embeds are only known once the metadata cache has indexed the vault.
 		this.registerEvent(
 			this.app.metadataCache.on("resolved", () => {
-				if (this.plugin.settings.showAttachmentCount && !this.statsResolved) {
-					this.statsResolved = true;
+				if (this.plugin.settings.showAttachmentCount && !this.refreshedAfterFirstResolve) {
+					this.refreshedAfterFirstResolve = true;
 					this.debouncedRefresh();
 				}
 			})

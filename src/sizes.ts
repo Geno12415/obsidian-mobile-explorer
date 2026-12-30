@@ -31,7 +31,7 @@ export function formatSize(bytes: number): string {
 	return `${rounded} ${units[unit]}`;
 }
 
-// Only Markdown notes are not attachments; Canvas and Base count (owner, 2026-12-30).
+// Every embedded file except a Markdown note counts as an attachment, Canvas and Base included (owner, 2026-12-30).
 const NOTE_EXTENSIONS = new Set(["md"]);
 
 /**
