@@ -14,6 +14,7 @@ import {
 import type MobileExplorerPlugin from "./main";
 import { isPathAtOrUnder, isSizeOrder, sortEntries, splitPinnedNotes, type SortOrder } from "./pins";
 import { isShownFile } from "./filters";
+import { canMoveInto, type DragSource } from "./dropTarget";
 import { newNoteContent, noteTitleFromPath } from "./newFile";
 import { attachmentCount, folderSize, formatSize, metaExtension, showsFileStats, type SizeNode } from "./sizes";
 import {
@@ -95,6 +96,12 @@ interface DropZoneOptions {
 	canDrop?: () => boolean;
 	onDrop?: () => void;
 	springNavigate?: () => void;
+	// Hover time before springNavigate fires (default 700ms).
+	springDelay?: number;
+	// Spring once per hover: after it fires, the zone does not spring
+	// again until the drag leaves it (used by the header's back block,
+	// which is rebuilt in place by the navigation).
+	springOnce?: boolean;
 }
 
 export class MobileExplorerView extends ItemView {
@@ -125,6 +132,11 @@ export class MobileExplorerView extends ItemView {
 	private draggedPaths: string[] = [];
 	private springTimer: number | null = null;
 	private activeDropEl: HTMLElement | null = null;
+	// True after a springOnce zone fired for the current hover.
+	private springSpent = false;
+	// Last finger position of a touch drag, to re-sync the drop target
+	// after the header is rebuilt by a spring-navigate.
+	private lastDragPoint: { x: number; y: number } | null = null;
 	private dropZones = new WeakMap<HTMLElement, DropZoneOptions>();
 	private touchGhostEl: HTMLElement | null = null;
 	// Ghost size measured once at drag start, while the box sits at its
@@ -1548,20 +1560,18 @@ export class MobileExplorerView extends ItemView {
 			? this.currentFolder
 			: this.parentForNav();
 
-		if (backTarget) {
-			const nav = this.headerEl.createDiv("mobile-explorer-nav");
-			const backIcon = nav.createDiv("mobile-explorer-back-icon");
-			setIcon(backIcon, "chevron-left");
-			const backLabel = nav.createSpan("mobile-explorer-back-label");
-			backLabel.textContent = this.locationName(backTarget);
-			nav.addEventListener("click", () => this.navigateToParent());
-			this.setupDropZone(nav, {
-				springNavigate: () => this.navigateToParent(),
-			});
-		}
-
 		const titleRow = this.headerEl.createDiv("mobile-explorer-title-row");
-		const title = titleRow.createDiv("mobile-explorer-title");
+		// The back control and the folder title are one tappable block
+		// (no separate row). The block is also the drop zone that moves
+		// dragged items to the back target.
+		let back: HTMLElement | null = null;
+		if (backTarget) {
+			back = titleRow.createDiv("mobile-explorer-back");
+			back.setAttr("aria-label", `Back to ${this.locationName(backTarget)}`);
+			const backIcon = back.createDiv("mobile-explorer-back-icon");
+			setIcon(backIcon, "chevron-left");
+		}
+		const title = (back ?? titleRow).createDiv("mobile-explorer-title");
 		if (this.showingRecents) {
 			title.textContent = "Recents";
 		} else {
@@ -1587,6 +1597,21 @@ export class MobileExplorerView extends ItemView {
 					title.addEventListener("click", () => this.openVaultSwitcher());
 				}
 			}
+		}
+
+		if (back && backTarget) {
+			// Name of the back target; shown only while a drag hovers the block.
+			const backLabel = back.createSpan("mobile-explorer-back-label");
+			backLabel.textContent = `→ ${this.locationName(backTarget)}`;
+			back.addEventListener("click", () => this.navigateToParent());
+			const target = backTarget;
+			this.setupDropZone(back, {
+				canDrop: () => canMoveInto(this.dragSources(), this.folderKey(target)),
+				onDrop: () => void this.moveItemsToFolder(this.draggedPaths, target),
+				springNavigate: () => this.navigateToParent(),
+				springDelay: 450,
+				springOnce: true,
+			});
 		}
 
 		const shortcuts = titleRow.createDiv("mobile-explorer-shortcuts");
@@ -2786,6 +2811,8 @@ export class MobileExplorerView extends ItemView {
 		this.clearSpringTimer();
 		this.activeDropEl?.removeClass("is-drop-target");
 		this.activeDropEl = null;
+		this.springSpent = false;
+		this.lastDragPoint = null;
 	}
 
 	private beginTouchDrag(file: TAbstractFile) {
@@ -2899,24 +2926,8 @@ export class MobileExplorerView extends ItemView {
 			});
 		}
 
-		// Find the innermost drop zone under the finger that accepts the drag.
-		let zone: HTMLElement | null = null;
-		// Same document as the list (the sidebar WebView on Android).
-		let node = this.viewDoc().elementFromPoint(x, y);
-		while (node) {
-			if (node.instanceOf(HTMLElement)) {
-				const opts = this.dropZones.get(node);
-				if (opts && (!opts.canDrop || opts.canDrop())) {
-					zone = node;
-					break;
-				}
-			}
-			node = node.parentElement;
-		}
-		if (zone !== this.activeDropEl) {
-			if (this.activeDropEl) this.leaveDropZone(this.activeDropEl);
-			if (zone) this.enterDropZone(zone);
-		}
+		this.lastDragPoint = { x, y };
+		this.syncDropTarget(x, y);
 
 		// Auto-scroll the list while the finger is near its top/bottom edge.
 		const rect = this.listEl.getBoundingClientRect();
@@ -2953,19 +2964,75 @@ export class MobileExplorerView extends ItemView {
 		this.touchScrollSpeed = 0;
 	}
 
+	/** The innermost drop zone under a point that accepts the current drag. */
+	private findDropZoneAt(x: number, y: number): HTMLElement | null {
+		// Same document as the list (the sidebar WebView on Android).
+		let node: Element | null = this.viewDoc().elementFromPoint(x, y);
+		while (node) {
+			if (node.instanceOf(HTMLElement)) {
+				const opts = this.dropZones.get(node);
+				if (opts && (!opts.canDrop || opts.canDrop())) return node;
+			}
+			node = node.parentElement;
+		}
+		return null;
+	}
+
+	/** Moves the highlight and spring timer to whatever is under the point. */
+	private syncDropTarget(x: number, y: number) {
+		const zone = this.findDropZoneAt(x, y);
+		if (zone !== this.activeDropEl) {
+			if (this.activeDropEl) this.leaveDropZone(this.activeDropEl);
+			if (zone) this.enterDropZone(zone);
+		}
+		// Leaving every spring-once zone re-arms it for the next hover.
+		if (!zone || !this.dropZones.get(zone)?.springOnce) {
+			this.springSpent = false;
+		}
+	}
+
 	private enterDropZone(el: HTMLElement) {
-		if (this.activeDropEl && this.activeDropEl !== el) {
-			this.activeDropEl.removeClass("is-drop-target");
+		if (this.activeDropEl !== el) {
+			// Switching zones drops the old zone's pending spring.
+			this.clearSpringTimer();
+			if (this.activeDropEl) this.activeDropEl.removeClass("is-drop-target");
 		}
 		this.activeDropEl = el;
 		el.addClass("is-drop-target");
 		const opts = this.dropZones.get(el);
-		if (opts?.springNavigate && this.springTimer === null) {
+		if (!opts?.springOnce) this.springSpent = false;
+		if (opts?.springNavigate && !this.springSpent && this.springTimer === null) {
+			const once = opts.springOnce === true;
 			this.springTimer = window.setTimeout(() => {
 				this.springTimer = null;
+				if (once) this.springSpent = true;
 				opts.springNavigate!();
-			}, 700);
+				// The header was rebuilt under the finger: move the highlight
+				// to its new block so the drag keeps going from there.
+				if (once && this.lastDragPoint) {
+					this.syncDropTarget(this.lastDragPoint.x, this.lastDragPoint.y);
+				}
+			}, opts.springDelay ?? 700);
 		}
+	}
+
+	private folderKey(folder: TFolder): string {
+		return folder.isRoot() ? "/" : folder.path;
+	}
+
+	/** The dragged items in the shape the drop rules need. */
+	private dragSources(): DragSource[] {
+		const sources: DragSource[] = [];
+		for (const path of this.draggedPaths) {
+			const f = this.app.vault.getAbstractFileByPath(path);
+			if (!f) continue;
+			sources.push({
+				path: f.path,
+				parentPath: f.parent ? this.folderKey(f.parent) : "/",
+				isFolder: f instanceof TFolder,
+			});
+		}
+		return sources;
 	}
 
 	private leaveDropZone(el: HTMLElement) {
@@ -3029,7 +3096,7 @@ export class MobileExplorerView extends ItemView {
 			) {
 				continue;
 			}
-			const newPath = target.path ? `${target.path}/${f.name}` : f.name;
+			const newPath = target.isRoot() ? f.name : `${target.path}/${f.name}`;
 			if (this.app.vault.getAbstractFileByPath(newPath)) {
 				new Notice(
 					`"${f.name}" already exists in ${target.name || "the vault root"}`
