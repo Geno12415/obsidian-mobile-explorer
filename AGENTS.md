@@ -14,7 +14,7 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 
 ### 0.2 GitHub features to use
 - **Issues** are the task list. One issue per feature, bug, or open question. Open an issue before starting work; reference it in commits (`#12`) and close it with the commit or release that ships it (`Fixes #12`).
-- **Labels:** `feature`, `bug`, `needs-device-test`, `approved`, `deferred`, `wont-do`, `needs-decision`, `docs`.
+- **Labels:** `feature`, `bug`, `in-progress`, `needs-device-test`, `approved`, `deferred`, `wont-do`, `needs-decision`, `docs`.
 - **Milestones** group a batch that ships together.
 - **Releases** are created by `.github/workflows/release.yml` only (see 0.4). Release notes must list what to test on the phone.
 - After the owner confirms on his phone, remove `needs-device-test` and close the issue. Nothing is "done" until he has tested it on the phone.
@@ -27,10 +27,17 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - Keep the plugin id `mobile-explorer` (fork of `marcpanu/obsidian-mobile-explorer`, MIT). Risk: Obsidian's community updater may replace this fork with upstream on an upstream release; he installs via BRAT.
 
 ### 0.4 Branches and releases (overrides Part 5 below)
-- Work on branch `next`. Every completed, verified batch is merged to `main` and released right away so he can test.
+- **All work goes directly on `main` (owner decision 2026-12-30).** No `next` branch, no feature branches, no PRs. Do not create branches; never delete branches you did not create; never force-push. Every completed, verified batch is pushed to `main` and released right away so he can test.
+- Before every push, fetch the latest `main`. If it changed since you started, re-apply your change on top of it and re-run lint, tests and build. Never overwrite another agent's commit.
 - Any push to `main` makes `release.yml` bump the patch version, build, tag, and publish a GitHub Release with `main.js`, `manifest.json`, `styles.css`. **Never bump versions, tag, or create releases by hand.** Ignore the manual `gh release` steps in Part 5.
 - Only docs-only commits use `[skip ci]`.
 - After a BRAT update the owner must fully close Obsidian (recent apps) and reopen it, or old code keeps running.
+
+### 0.4b Working in parallel (several agents at once)
+- One ticket per agent at a time. Before starting, check the ticket: if it has the label `in-progress` or a recent "working on this" comment, leave it alone. Otherwise comment "Working on #N (agent: <name>)" and add the label `in-progress`.
+- When done: remove `in-progress`, add `needs-device-test`, comment the release number and what to test. Do not close the ticket; only the owner closes it after testing on the phone.
+- Only work on what the owner asked for. Do not start unrelated tickets.
+- Run lint, tests and build locally before pushing, because every push to `main` that changes code releases automatically.
 
 ### 0.5 Known platform facts (save the next agent a week)
 - Obsidian 1.16+ on Android draws the sidebar in its own WebView (`body.is-sidebar-web-view`, `has-native-chrome`). The vault-name bar and the bottom tab selector are **native Android UI**, not DOM: no plugin can hide them. Our root title is hidden there instead (`is-native-duplicate`, 1.0.51). Ten attempts (1.0.35-1.0.50) failed before this was proven with the `Header diagnostic` command.
