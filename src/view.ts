@@ -30,6 +30,7 @@ import {
 	getPropertyValue,
 	isImageExtension,
 	isPlainTextExtension,
+	splitPreviewParts,
 } from "./preview";
 import {
 	invalidateNotePreview,
@@ -2200,12 +2201,22 @@ export class MobileExplorerView extends ItemView {
 			);
 			if (n > 0) metaParts.push(n === 1 ? "1 attachment" : `${n} attachments`);
 		}
-		content.createDiv({
-			cls: "mobile-explorer-item-meta",
-			text: metaParts.join("  ·  "),
-		});
 		if (this.isPreviewableFile(file)) {
+			// Preview on (#1, FTA order): the meta text and tag chips form the
+			// bottom line; the title line and excerpt are placed above it.
+			const foot = content.createDiv({
+				cls: "mobile-explorer-item-meta mobile-explorer-item-foot",
+			});
+			foot.createSpan({
+				cls: "mobile-explorer-item-meta-text",
+				text: metaParts.join("  ·  "),
+			});
 			this.renderNotePreview(item, content, file);
+		} else {
+			content.createDiv({
+				cls: "mobile-explorer-item-meta",
+				text: metaParts.join("  ·  "),
+			});
 		}
 
 		if (this.isDesktop) {
@@ -2257,11 +2268,13 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	/**
-	 * Fill a note row's preview: excerpt (1-3 lines), then the configured
-	 * YAML property, aliases and tags, plus up to 3 small thumbnails of
-	 * images inside the note. A cached preview applies at once. Otherwise
-	 * the note is read only when its row scrolls into view (see
-	 * whenPreviewVisible), so opening a big folder reads nothing.
+	 * Fill a note row's preview in FTA order: title, then the configured
+	 * YAML property and aliases, the excerpt (1-3 lines), and the bottom
+	 * line (meta text from renderFileItem, then tag chips). Up to 3 small
+	 * thumbnails of images inside the note sit on the end side. A cached
+	 * preview applies at once. Otherwise the note is read only when its row
+	 * scrolls into view (see whenPreviewVisible), so opening a big folder
+	 * reads nothing.
 	 */
 	private renderNotePreview(
 		item: HTMLElement,
@@ -2269,38 +2282,49 @@ export class MobileExplorerView extends ItemView {
 		file: TFile
 	) {
 		const settings = this.plugin.settings;
+		const foot = content.querySelector<HTMLElement>(".mobile-explorer-item-foot");
+		if (!foot) return;
 		item.addClass("has-preview");
 		item.addClass(`has-preview-lines-${clampPreviewLines(settings.notePreviewLines)}`);
 		const apply = (preview: NotePreview) => {
 			if (!item.isConnected) return;
 			item
 				.querySelectorAll(
-					".mobile-explorer-item-preview, .mobile-explorer-item-preview-meta, .mobile-explorer-item-thumbs"
+					".mobile-explorer-item-preview, .mobile-explorer-item-preview-meta, .mobile-explorer-item-thumbs, .mobile-explorer-item-tag"
 				)
 				.forEach((el) => el.remove());
-			if (preview.excerpt) {
-				content.createDiv({
-					cls: "mobile-explorer-item-preview",
-					text: preview.excerpt,
-				});
-			}
-			const parts: string[] = [];
-			const property = getPropertyValue(
-				preview.frontmatter,
-				settings.previewPropertyKey
+			const { titleLine, tagChips } = splitPreviewParts(
+				{
+					property: getPropertyValue(
+						preview.frontmatter,
+						settings.previewPropertyKey
+					),
+					aliases: preview.aliases,
+					tags: preview.tags,
+				},
+				{
+					showAliases: settings.showNotePreviewAliases,
+					showTags: settings.showNotePreviewTags,
+				}
 			);
-			if (property) parts.push(property);
-			if (settings.showNotePreviewAliases) {
-				parts.push(...preview.aliases.slice(0, 2));
+			if (titleLine.length > 0) {
+				foot.before(
+					content.createDiv({
+						cls: "mobile-explorer-item-preview-meta",
+						text: titleLine.join("  ·  "),
+					})
+				);
 			}
-			if (settings.showNotePreviewTags) {
-				parts.push(...preview.tags.slice(0, 3));
+			if (preview.excerpt) {
+				foot.before(
+					content.createDiv({
+						cls: "mobile-explorer-item-preview",
+						text: preview.excerpt,
+					})
+				);
 			}
-			if (parts.length > 0) {
-				content.createDiv({
-					cls: "mobile-explorer-item-preview-meta",
-					text: parts.join("  ·  "),
-				});
+			for (const tag of tagChips) {
+				foot.createSpan({ cls: "mobile-explorer-item-tag", text: tag });
 			}
 			if (settings.showNotePreviewThumbnails && preview.imagePaths.length > 0) {
 				const thumbs = item.createDiv("mobile-explorer-item-thumbs");

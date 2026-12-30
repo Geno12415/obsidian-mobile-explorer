@@ -617,7 +617,8 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	padding-block: 2px;
 }
 
-/* Note preview in the list (#1): excerpt, property/aliases/tags, thumbnail */
+/* Note preview in the list (#1, FTA order): title, property/aliases, excerpt,
+   bottom line with meta and tag chips, thumbnails on the end side. */
 .mobile-explorer-item.has-preview {
 	align-items: flex-start;
 }
@@ -631,6 +632,9 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	-webkit-box-orient: vertical;
 	overflow: hidden;
 	word-break: break-word;
+	/* Each paragraph takes its own direction, so Arabic and English mix well. */
+	unicode-bidi: plaintext;
+	text-align: start;
 }
 .mobile-explorer-item-preview-meta {
 	font-size: 12px;
@@ -640,6 +644,39 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	unicode-bidi: plaintext;
+	text-align: start;
+}
+/* Bottom line of a note row: meta text, then tag chips; wraps when narrow. */
+.mobile-explorer-item-foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 3px 6px;
+	white-space: normal;
+	padding-top: 3px;
+}
+.mobile-explorer-item-meta-text {
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.mobile-explorer-item-tag {
+	flex: 0 1 auto;
+	max-width: 100%;
+	font-size: 11px;
+	line-height: 1.5;
+	padding: 0 7px;
+	border-radius: 999px;
+	border: var(--tag-border-width, 1px) solid var(--tag-border-color, transparent);
+	background: var(--tag-background, var(--background-modifier-hover));
+	color: var(--tag-color, var(--text-muted));
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	unicode-bidi: plaintext;
 }
 .mobile-explorer-item.has-preview-lines-1 .mobile-explorer-item-preview {
 	-webkit-line-clamp: 1;
@@ -651,6 +688,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	display: flex;
 	gap: 4px;
 	flex-shrink: 0;
+	align-self: flex-start;
 	margin-inline-start: 12px;
 }
 .mobile-explorer-item-thumb {

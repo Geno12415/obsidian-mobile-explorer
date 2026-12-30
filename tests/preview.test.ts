@@ -11,8 +11,38 @@ import {
 	PLAIN_TEXT_MAX_BYTES,
 	PreviewCacheStore,
 	pickPreviewImages,
+	splitPreviewParts,
 	stripMarkdown,
 } from "../src/preview";
+
+describe("row order: title line vs tag chips (#1, FTA order)", () => {
+	const note = {
+		property: "Done",
+		aliases: ["A1", "A2", "A3"],
+		tags: ["#msg", "#InMenu", "#x", "#y"],
+	};
+	it("puts property and aliases on the title line, tags apart", () => {
+		expect(
+			splitPreviewParts(note, { showAliases: true, showTags: true })
+		).toEqual({
+			titleLine: ["Done", "A1", "A2"],
+			tagChips: ["#msg", "#InMenu", "#x"],
+		});
+	});
+	it("hides aliases and tags when their sub-settings are off", () => {
+		expect(
+			splitPreviewParts(note, { showAliases: false, showTags: false })
+		).toEqual({ titleLine: ["Done"], tagChips: [] });
+	});
+	it("returns an empty title line when there is nothing to show", () => {
+		expect(
+			splitPreviewParts(
+				{ property: "", aliases: [], tags: [] },
+				{ showAliases: true, showTags: true }
+			)
+		).toEqual({ titleLine: [], tagChips: [] });
+	});
+});
 
 describe("excerpt (#1)", () => {
 	it("skips the YAML block using the metadata offset", () => {

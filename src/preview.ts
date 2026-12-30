@@ -139,6 +139,23 @@ export function getPropertyValue(
 	return matchingKey ? formatPropertyValue(frontmatter[matchingKey]) : "";
 }
 
+/**
+ * Where each preview bit goes in a note row (#1, FTA order): the property
+ * and aliases sit directly under the title; tags become chips on the bottom
+ * line, next to the meta text. Each part is shown only when its sub-setting
+ * is on.
+ */
+export function splitPreviewParts(
+	input: { property: string; aliases: string[]; tags: string[] },
+	options: { showAliases: boolean; showTags: boolean }
+): { titleLine: string[]; tagChips: string[] } {
+	const titleLine: string[] = [];
+	if (input.property) titleLine.push(input.property);
+	if (options.showAliases) titleLine.push(...input.aliases.slice(0, 2));
+	const tagChips = options.showTags ? input.tags.slice(0, 3) : [];
+	return { titleLine, tagChips };
+}
+
 export const PREVIEW_LINES_DEFAULT = 2;
 export const PREVIEW_LINES_MIN = 1;
 export const PREVIEW_LINES_MAX = 3;
