@@ -80,7 +80,7 @@ docs/            # التوثيق ده
 
 ## سجل الإصدارات
 
-### بعد 1.0.54 — 2026-12-29 (#14 + #3 + #4 — محلي، لسه متدفعش)
+### 1.0.56 — 2026-12-30 (#14 + #3 + #4 — اتدفعت على main)
 - **#14:** «Pinned notes above folders» في قايمة الترتيب.
 - **#3:** «Hide attachments…» في الإعدادات.
 - **#4:** «Folder counter»: This folder only / Including subfolders / Hidden. العدّاد يحترم إخفاء المرفقات.
