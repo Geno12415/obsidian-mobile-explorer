@@ -8,9 +8,14 @@ import {
 	TFile,
 	TFolder,
 	Vault,
+	debounce,
 	setIcon,
 } from "obsidian";
 import { MobileExplorerView, VIEW_TYPE } from "./view";
+import {
+	MODIFIED_BANNER_CLASS,
+	updateModifiedBanners,
+} from "./modifiedBanner";
 import { isPathAtOrUnder, prunePins, rebasePath, rebasePins, type SortOrder } from "./pins";
 import type { CounterMode } from "./counters";
 import { printNote } from "./print";
@@ -44,6 +49,12 @@ interface MobileExplorerSettings {
 	showFileSize: boolean;
 	// Show how many attachments each note embeds (#5). Off by default.
 	showAttachmentCount: boolean;
+	// New notes start with the file name as H1 plus a created date in YAML
+	// (#7). Off by default; existing notes are never touched.
+	newNoteH1AndCreated: boolean;
+	// Show the last modified date and time at the top of each note (#7).
+	// Display only, off by default; never writes to any file.
+	showLastModified: boolean;
 }
 
 const DEFAULT_SETTINGS: MobileExplorerSettings = {
@@ -57,6 +68,8 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	pinnedAboveFolders: false,
 	showFileSize: false,
 	showAttachmentCount: false,
+	newNoteH1AndCreated: false,
+	showLastModified: false,
 };
 
 // The home folder is stored per device (in localStorage, not data.json) so
@@ -99,6 +112,14 @@ export default class MobileExplorerPlugin extends Plugin {
 	// every render and touch event, so this avoids a localStorage round trip
 	// each time.
 	private homePath: string | null = null;
+
+	// Coalesce the bursts of leaf/layout/file events around navigation and
+	// mode switches into one banner pass (pattern: Obsidian-Running-Head).
+	readonly refreshModifiedBanners = debounce(
+		() => updateModifiedBanners(this.app, this.settings.showLastModified),
+		50,
+		true
+	);
 
 	async onload() {
 		await this.loadSettings();
@@ -213,6 +234,39 @@ export default class MobileExplorerPlugin extends Plugin {
 			})
 		);
 
+		// Last-modified banner (#7): refresh when the visible note changes,
+		// when reading/editing mode re-renders, and after a save updates mtime.
+		this.registerEvent(
+			this.app.workspace.on("active-leaf-change", () =>
+				this.refreshModifiedBanners()
+			)
+		);
+		this.registerEvent(
+			this.app.workspace.on("layout-change", () =>
+				this.refreshModifiedBanners()
+			)
+		);
+		this.registerEvent(
+			this.app.workspace.on("file-open", () =>
+				this.refreshModifiedBanners()
+			)
+		);
+		this.registerEvent(
+			this.app.vault.on("modify", () => this.refreshModifiedBanners())
+		);
+		// Reading mode renders sections asynchronously and can drop the
+		// banner; re-inject when a rendered section has no banner above it.
+		this.registerMarkdownPostProcessor((el) => {
+			if (!this.settings.showLastModified) return;
+			if (el.closest(".markdown-embed")) return;
+			const container = el.closest(".markdown-preview-view");
+			if (
+				container &&
+				!container.querySelector(`.${MODIFIED_BANNER_CLASS}`)
+			)
+				this.refreshModifiedBanners();
+		});
+
 		this.app.workspace.onLayoutReady(() => {
 			// "create" fires for every file during initial vault indexing;
 			// registering after layout is ready skips that flood.
@@ -220,7 +274,13 @@ export default class MobileExplorerPlugin extends Plugin {
 				this.app.vault.on("create", onHomeExistenceChanged)
 			);
 			void this.activateView();
+			this.refreshModifiedBanners();
 		});
+	}
+
+	onunload() {
+		this.refreshModifiedBanners.cancel();
+		updateModifiedBanners(this.app, false);
 	}
 
 	/**
@@ -279,6 +339,10 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.showFileSize = false;
 		if (typeof this.settings.showAttachmentCount !== "boolean")
 			this.settings.showAttachmentCount = false;
+		if (typeof this.settings.newNoteH1AndCreated !== "boolean")
+			this.settings.newNoteH1AndCreated = false;
+		if (typeof this.settings.showLastModified !== "boolean")
+			this.settings.showLastModified = false;
 	}
 
 	async saveSettings() {
@@ -511,6 +575,37 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					this.plugin.settings.showAttachmentCount = value;
 					await this.plugin.saveSettings();
 				})
+			);
+
+		new Setting(containerEl)
+			.setName("Add title and created date to new notes")
+			.setDesc(
+				"New notes start with the file name as a heading and a created " +
+					"date in YAML. Existing notes are never changed."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.newNoteH1AndCreated)
+					.onChange(async (value) => {
+						this.plugin.settings.newNoteH1AndCreated = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Show last modified time")
+			.setDesc(
+				"Show the last modified date and time at the top of each note. " +
+					"Display only; note files are never changed."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showLastModified)
+					.onChange(async (value) => {
+						this.plugin.settings.showLastModified = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshModifiedBanners();
+					})
 			);
 
 		new Setting(containerEl)

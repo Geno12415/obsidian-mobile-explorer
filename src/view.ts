@@ -14,6 +14,7 @@ import {
 import type MobileExplorerPlugin from "./main";
 import { isPathAtOrUnder, isSizeOrder, sortEntries, type SortOrder } from "./pins";
 import { isShownFile } from "./filters";
+import { newNoteContent, noteTitleFromPath } from "./newFile";
 import { attachmentCount, folderSize, formatSize, showsFileStats, type SizeNode } from "./sizes";
 import {
 	countCurrent,
@@ -2494,7 +2495,14 @@ export class MobileExplorerView extends ItemView {
 					.setSection("action")
 					.onClick(async () => {
 						const path = this.getUniquePath(file.path, "Untitled", false);
-						const newFile = await this.app.vault.create(path, "");
+						const newFile = await this.app.vault.create(
+							path,
+							newNoteContent(
+								noteTitleFromPath(path),
+								new Date(),
+								this.plugin.settings.newNoteH1AndCreated
+							)
+						);
 						void this.app.workspace.getLeaf(false).openFile(newFile);
 					})
 			);
@@ -3012,7 +3020,14 @@ export class MobileExplorerView extends ItemView {
 			"Untitled",
 			false
 		);
-		const file = await this.app.vault.create(path, "");
+		const file = await this.app.vault.create(
+			path,
+			newNoteContent(
+				noteTitleFromPath(path),
+				new Date(),
+				this.plugin.settings.newNoteH1AndCreated
+			)
+		);
 		this.openFile(file);
 	}
 

@@ -584,3 +584,10 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	width: 14px;
 	height: 14px;
 }
+
+/* Last modified banner at the top of a note (#7, display only) */
+.mobile-explorer-modified-banner {
+	font-size: var(--font-smallest);
+	color: var(--text-faint);
+	padding-block: 2px;
+}
