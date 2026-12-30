@@ -40,6 +40,10 @@ interface MobileExplorerSettings {
 	pinned: string[];
 	// When true, pinned notes sort above folders (#14). Global, off by default.
 	pinnedAboveFolders: boolean;
+	// Show each file's size on its row (#5). Off by default.
+	showFileSize: boolean;
+	// Show how many attachments each note embeds (#5). Off by default.
+	showAttachmentCount: boolean;
 }
 
 const DEFAULT_SETTINGS: MobileExplorerSettings = {
@@ -51,6 +55,8 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	counterMode: "current",
 	pinned: [],
 	pinnedAboveFolders: false,
+	showFileSize: false,
+	showAttachmentCount: false,
 };
 
 // The home folder is stored per device (in localStorage, not data.json) so
@@ -269,6 +275,10 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.counterMode = "current";
 		if (typeof this.settings.pinnedAboveFolders !== "boolean")
 			this.settings.pinnedAboveFolders = false;
+		if (typeof this.settings.showFileSize !== "boolean")
+			this.settings.showFileSize = false;
+		if (typeof this.settings.showAttachmentCount !== "boolean")
+			this.settings.showAttachmentCount = false;
 	}
 
 	async saveSettings() {
@@ -481,6 +491,26 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 						for (const view of this.plugin.getViews()) view.onSettingsChanged();
 					})
+			);
+
+		new Setting(containerEl)
+			.setName("Show file size")
+			.setDesc("Show each file's size on its row.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.showFileSize).onChange(async (value) => {
+					this.plugin.settings.showFileSize = value;
+					await this.plugin.saveSettings();
+				})
+			);
+
+		new Setting(containerEl)
+			.setName("Show attachment count")
+			.setDesc("Show how many images and other files each note embeds.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.showAttachmentCount).onChange(async (value) => {
+					this.plugin.settings.showAttachmentCount = value;
+					await this.plugin.saveSettings();
+				})
 			);
 
 		new Setting(containerEl)

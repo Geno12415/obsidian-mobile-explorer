@@ -7,7 +7,13 @@ export type SortOrder =
 	| "byModifiedTime"
 	| "byModifiedTimeReverse"
 	| "byCreatedTime"
-	| "byCreatedTimeReverse";
+	| "byCreatedTimeReverse"
+	| "bySize"
+	| "bySizeReverse";
+
+export function isSizeOrder(order: SortOrder): boolean {
+	return order === "bySize" || order === "bySizeReverse";
+}
 
 export interface Entry {
 	path: string;
@@ -15,6 +21,8 @@ export interface Entry {
 	isFolder: boolean;
 	mtime: number;
 	ctime: number;
+	/** Bytes; for a folder, the total of the files inside it. Only read by the size sorts. */
+	size?: number;
 }
 
 export function isPathAtOrUnder(path: string, ancestor: string): boolean {
@@ -42,6 +50,7 @@ export function sortEntries<T extends Entry>(
 	pinnedAboveFolders = false
 ): T[] {
 	const byName = (a: T, b: T) => a.name.localeCompare(b.name);
+	const bySize = (a: T, b: T) => (a.size ?? 0) - (b.size ?? 0);
 
 	const compareNotes = (a: T, b: T): number => {
 		switch (order) {
@@ -55,13 +64,19 @@ export function sortEntries<T extends Entry>(
 				return b.ctime - a.ctime || byName(a, b);
 			case "byCreatedTimeReverse":
 				return a.ctime - b.ctime || byName(a, b);
+			case "bySize":
+				return bySize(b, a) || byName(a, b);
+			case "bySizeReverse":
+				return bySize(a, b) || byName(a, b);
 			default:
 				return byName(a, b);
 		}
 	};
 
-	const compareFolders = (a: T, b: T): number =>
-		order === "alphabeticalReverse" ? byName(b, a) : byName(a, b);
+	const compareFolders = (a: T, b: T): number => {
+		if (isSizeOrder(order)) return compareNotes(a, b);
+		return order === "alphabeticalReverse" ? byName(b, a) : byName(a, b);
+	};
 
 	const group = (e: T): number => {
 		if (pinnedAboveFolders && !e.isFolder && pinned.has(e.path)) return 0;
