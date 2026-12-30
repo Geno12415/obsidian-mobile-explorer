@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { sortEntries, type Entry } from "../src/pins";
+import { attachmentCount, folderSize, formatSize, type SizeNode } from "../src/sizes";
+
+describe("folder size (#5)", () => {
+	const tree: SizeNode = {
+		files: [{ name: "a.md", size: 100 }, { name: "pic.png", size: 5000 }],
+		folders: [{ files: [{ name: "b.md", size: 20 }], folders: [{ files: [{ name: "c.pdf", size: 300 }], folders: [] }] }],
+	};
+	it("adds every file in the folder and its subfolders", () => {
+		expect(folderSize(tree, false)).toBe(5420);
+	});
+	it("counts only visible files when hide attachments is on", () => {
+		expect(folderSize(tree, true)).toBe(120);
+	});
+	it("is 0 for an empty folder", () => {
+		expect(folderSize({ files: [], folders: [] }, false)).toBe(0);
+	});
+});
+
+describe("file size text (#5)", () => {
+	it.each<[number, string]>([
+		[0, "0 B"],
+		[512, "512 B"],
+		[1024, "1 KB"],
+		[12_800, "12.5 KB"],
+		[1_468_006, "1.4 MB"],
+		[3_221_225_472, "3 GB"],
+	])("%i bytes reads %s", (bytes, text) => {
+		expect(formatSize(bytes)).toBe(text);
+	});
+});
+
+describe("attachment count (#5)", () => {
+	it("counts embedded non-Markdown files once each", () => {
+		expect(attachmentCount(["pic.png", "Other note", "doc.pdf", "pic.png", "Board.canvas", "Notes/x.md"])).toBe(2);
+	});
+	it("ignores a heading or block part of the link", () => {
+		expect(attachmentCount(["doc.pdf#page=3", "doc.pdf"])).toBe(1);
+	});
+	it("is 0 with no embeds", () => {
+		expect(attachmentCount([])).toBe(0);
+	});
+});
+
+const sized = (name: string, size: number, isFolder = false): Entry => ({ path: name, name, isFolder, mtime: 0, ctime: 0, size });
+const names = (entries: Entry[]) => entries.map((e) => e.name);
+
+describe("sort by size (#5)", () => {
+	const items = [sized("a.md", 10), sized("B", 900, true), sized("b.md", 500), sized("A", 5, true), sized("c.md", 100)];
+	it("largest first: folders by size, then notes by size", () => {
+		expect(names(sortEntries(items, "bySize", new Set()))).toEqual(["B", "A", "b.md", "c.md", "a.md"]);
+	});
+	it("smallest first", () => {
+		expect(names(sortEntries(items, "bySizeReverse", new Set()))).toEqual(["A", "B", "a.md", "c.md", "b.md"]);
+	});
+	it("keeps pinned notes above the rest", () => {
+		expect(names(sortEntries(items, "bySize", new Set(["a.md"])))).toEqual(["B", "A", "a.md", "b.md", "c.md"]);
+	});
+	it("breaks size ties by name", () => {
+		expect(names(sortEntries([sized("b.md", 1), sized("a.md", 1)], "bySize", new Set()))).toEqual(["a.md", "b.md"]);
+	});
+});
