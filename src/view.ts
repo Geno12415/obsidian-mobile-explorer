@@ -20,7 +20,6 @@ import {
 	folderBadgeText,
 	headerSubtitle,
 	type CountNode,
-	type CounterMode,
 } from "./counters";
 
 const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
@@ -1583,13 +1582,13 @@ export class MobileExplorerView extends ItemView {
 			const allFiles = this.getAllVaultFiles().filter((f) =>
 				isShownFile(f.name, !!this.plugin.settings.hideAttachments)
 			);
-			const mode = (this.plugin.settings.counterMode ?? "current") as CounterMode;
+			const mode = this.plugin.settings.counterMode ?? "current";
 			if (mode !== "hidden") {
 				const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
 				subtitle.textContent = `${allFiles.length} note${allFiles.length !== 1 ? "s" : ""}`;
 			}
 		} else {
-			const mode = (this.plugin.settings.counterMode ?? "current") as CounterMode;
+			const mode = this.plugin.settings.counterMode ?? "current";
 			const tree = this.buildCountTree(this.currentFolder);
 			const counts =
 				mode === "recursive" ? countRecursive(tree) : countCurrent(tree);
@@ -3027,7 +3026,7 @@ export class MobileExplorerView extends ItemView {
 
 	/** Badge text for a folder row, or empty when counters are hidden. */
 	private folderCountLabel(folder: TFolder): string {
-		const mode = (this.plugin.settings.counterMode ?? "current") as CounterMode;
+		const mode = this.plugin.settings.counterMode ?? "current";
 		if (mode === "hidden") return "";
 		const tree = this.buildCountTree(folder);
 		const counts = mode === "recursive" ? countRecursive(tree) : countCurrent(tree);
