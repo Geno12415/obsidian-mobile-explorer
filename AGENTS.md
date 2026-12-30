@@ -44,6 +44,7 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - This applies even when you did not build anything: if you only learned a decision (for example "feature X cancelled", "Y approved but not built", "use 3 lines by default"), record it with its date.
 - Before starting a ticket: read the ticket and all its comments AND the decisions section in `docs/README.md`. If they disagree, the newest owner decision wins; fix the older text.
 - Docs-only commits use `[skip ci]`; code commits include their docs update in the same commit.
+- The same applies to the repo and the issues: when a decision touches a ticket, comment the decision (with date) on that ticket and fix its title/body/labels if they are now wrong; when it touches other repo files (README.md, AGENTS.md, issue templates, settings text), update those too. Only touch what is actually related to the decision.
 
 ### 0.5 Known platform facts (save the next agent a week)
 - Obsidian 1.16+ on Android draws the sidebar in its own WebView (`body.is-sidebar-web-view`, `has-native-chrome`). The vault-name bar and the bottom tab selector are **native Android UI**, not DOM: no plugin can hide them. Our root title is hidden there instead (`is-native-duplicate`, 1.0.51). Ten attempts (1.0.35-1.0.50) failed before this was proven with the `Header diagnostic` command.
