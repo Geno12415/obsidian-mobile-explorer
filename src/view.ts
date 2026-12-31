@@ -12,7 +12,8 @@ import {
 	setTooltip,
 } from "obsidian";
 import type MobileExplorerPlugin from "./main";
-import { isPathAtOrUnder, isSizeOrder, sortEntries, splitPinnedNotes, type SortOrder } from "./pins";
+import { isPathAtOrUnder, isSizeOrder, sortEntries, splitPinnedNotes } from "./pins";
+import { SortPanel, type SortPanelActions, type SortPanelState } from "./sortPanel";
 import { isShownFile } from "./filters";
 import { canMoveInto, type DragSource } from "./dropTarget";
 import { newNoteContent } from "./newFile";
@@ -38,8 +39,6 @@ import {
 	gridColumnsClass,
 	gridPictureBucket,
 	normalizeGridColumns,
-	GRID_COLUMNS_MAX,
-	GRID_COLUMNS_MIN,
 } from "./gridLayout";
 import { allowImageFileThumb, allowMediaRowThumb, allowNoteImageThumbs } from "./thumbGate";
 import { loadMediaThumb, peekMediaThumb } from "./mediaThumbLoader";
@@ -47,7 +46,6 @@ import {
 	gridCellShowsPicture,
 	normalizeViewMode,
 	splitForViewMode,
-	type ViewMode,
 } from "./viewMode";
 import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import {
@@ -62,17 +60,6 @@ import {
 	type NotePreview,
 } from "./previewCache";
 import { allRowsSelected, selectionPinPlan, showSelectionBar } from "./selection";
-
-const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
-	{ order: "alphabetical", label: "File name (A to Z)" },
-	{ order: "alphabeticalReverse", label: "File name (Z to A)" },
-	{ order: "byModifiedTime", label: "Modified time (new to old)" },
-	{ order: "byModifiedTimeReverse", label: "Modified time (old to new)" },
-	{ order: "byCreatedTime", label: "Created time (new to old)" },
-	{ order: "byCreatedTimeReverse", label: "Created time (old to new)" },
-	{ order: "bySize", label: "File size (largest first)" },
-	{ order: "bySizeReverse", label: "File size (smallest first)" },
-];
 
 /** Pick a destination folder by name, like the core "Move file to..." dialog. */
 class FolderSuggestModal extends FuzzySuggestModal<TFolder> {
@@ -165,6 +152,8 @@ export class MobileExplorerView extends ItemView {
 	private refreshedAfterFirstResolve = false;
 
 	private readonly isDesktop = Platform.isDesktop;
+	/** The sort and view popup from the header's sort button (#16). */
+	private readonly sortPanel = new SortPanel();
 	private selectedPaths = new Set<string>();
 	private itemEls = new Map<string, HTMLElement>();
 	// Note previews load only for rows that scroll into view (#1).
@@ -313,6 +302,7 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	async onClose() {
+		this.sortPanel.close();
 		this.resetPreviewObserver();
 		this.drawerHeaderObserver?.disconnect();
 		this.drawerHeaderObserver = null;
@@ -1714,7 +1704,9 @@ export class MobileExplorerView extends ItemView {
 			if (this.isDesktop) {
 				setTooltip(sortBtn, "Change sort order", { placement: "bottom" });
 			}
-			sortBtn.addEventListener("click", (e) => this.showSortMenu(e));
+			sortBtn.addEventListener("click", () =>
+				this.sortPanel.toggle(sortBtn, this.sortPanelState(), this.sortPanelActions())
+			);
 		}
 
 		const newFolderBtn = actions.createDiv("mobile-explorer-action-btn");
@@ -1749,68 +1741,27 @@ export class MobileExplorerView extends ItemView {
 		}
 	}
 
-	private showSortMenu(e: MouseEvent) {
-		const menu = new Menu();
-		const current = this.plugin.settings.sortOrder;
-		SORT_OPTIONS.forEach(({ order, label }, i) => {
-			if (i > 0 && i % 2 === 0) menu.addSeparator();
-			menu.addItem((item) =>
-				item
-					.setTitle(label)
-					.setChecked(order === current)
-					.onClick(() => void this.plugin.setSortOrder(order))
-			);
-		});
-		menu.addSeparator();
-		// View (#16, #17): one choice for every folder.
-		const viewMode = normalizeViewMode(this.plugin.settings.viewMode);
-		menu.addItem((item) => item.setTitle("View").setIsLabel(true));
-		const views: Array<[ViewMode, string]> = [
-			["list", "List"],
-			["grid", "List + image grid"],
-		];
-		for (const [mode, label] of views) {
-			menu.addItem((item) =>
-				item
-					.setTitle(label)
-					.setChecked(viewMode === mode)
-					.onClick(() => void this.plugin.setViewMode(mode))
-			);
-		}
-		// Grid columns (#16): 2 to 5 per row, used by the grid only.
-		const columns = normalizeGridColumns(this.plugin.settings.gridColumns);
-		menu.addItem((item) => item.setTitle("Columns").setIsLabel(true));
-		for (let n = GRID_COLUMNS_MIN; n <= GRID_COLUMNS_MAX; n++) {
-			menu.addItem((item) =>
-				item
-					.setTitle(`${n} columns`)
-					.setChecked(columns === n)
-					.onClick(() => void this.plugin.setGridColumns(n))
-			);
-		}
-		menu.addSeparator();
-		menu.addItem((item) =>
-			item
-				.setTitle("Pinned notes above folders")
-				.setIcon("lucide-pin")
-				.setChecked(!!this.plugin.settings.pinnedAboveFolders)
-				.onClick(
-					() =>
-						void this.plugin.setPinnedAboveFolders(
-							!this.plugin.settings.pinnedAboveFolders
-						)
-				)
-		);
-		menu.addItem((item) =>
-			item
-				.setTitle("Auto-reveal active file")
-				.setIcon("lucide-gallery-vertical")
-				.setChecked(this.plugin.settings.autoReveal)
-				.onClick(
-					() => void this.plugin.setAutoReveal(!this.plugin.settings.autoReveal)
-				)
-		);
-		menu.showAtMouseEvent(e);
+	/** Current values for the sort and view popup (#16). */
+	private sortPanelState(): SortPanelState {
+		const s = this.plugin.settings;
+		return {
+			sortOrder: s.sortOrder,
+			viewMode: normalizeViewMode(s.viewMode),
+			columns: normalizeGridColumns(s.gridColumns),
+			pinnedAboveFolders: !!s.pinnedAboveFolders,
+			autoReveal: !!s.autoReveal,
+		};
+	}
+
+	/** Actions the sort and view popup calls; each one saves and redraws. */
+	private sortPanelActions(): SortPanelActions {
+		return {
+			setSortOrder: (order) => void this.plugin.setSortOrder(order),
+			setViewMode: (mode) => void this.plugin.setViewMode(mode),
+			setGridColumns: (n) => void this.plugin.setGridColumns(n),
+			setPinnedAboveFolders: (on) => void this.plugin.setPinnedAboveFolders(on),
+			setAutoReveal: (on) => void this.plugin.setAutoReveal(on),
+		};
 	}
 
 	// --- Touch selection mode ---
