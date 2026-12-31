@@ -798,11 +798,28 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 }
 
 /* --- List + image grid (#16) --- */
+/* Columns come from a class (2 to 5, default 3). Padding and gap match gridLayout.ts. */
 .mobile-explorer-grid {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: 6px;
 	padding: 6px 8px;
+}
+
+.mobile-explorer-grid.mobile-explorer-grid-cols-2 {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.mobile-explorer-grid.mobile-explorer-grid-cols-4 {
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.mobile-explorer-grid.mobile-explorer-grid-cols-5 {
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.mobile-explorer-grid.mobile-explorer-grid-cols-5 .mobile-explorer-grid-name {
+	font-size: var(--font-ui-smallest);
 }
 
 .mobile-explorer-grid-item {

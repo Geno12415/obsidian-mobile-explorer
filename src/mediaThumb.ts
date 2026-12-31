@@ -3,13 +3,19 @@
 
 import { isImageExtension } from "./preview";
 
-/** Longest side of a video or PDF row thumbnail, in pixels. */
+/** Longest side of a row thumbnail, in device pixels (the default size). */
 export const MEDIA_THUMB_EDGE = 96;
 /**
- * How many thumbnails are kept in memory before the oldest go. A grid folder
- * can hold hundreds of images, so this is larger than a row list needs.
+ * Quality of the JPEG thumbnails. Lower values look soft and washed out on a
+ * phone screen, so this stays well above the old 0.7.
  */
-export const MEDIA_THUMB_CACHE_LIMIT = 1000;
+export const MEDIA_THUMB_JPEG_QUALITY = 0.85;
+/**
+ * How many thumbnails are kept in memory before the oldest go. A grid folder
+ * can hold hundreds of images. Grid pictures are up to 512 px now, so the
+ * limit is kept lower than before to bound memory.
+ */
+export const MEDIA_THUMB_CACHE_LIMIT = 600;
 /** How many thumbnails are made at the same time. */
 export const MEDIA_THUMB_CONCURRENCY = 2;
 /** A thumbnail that takes longer than this is given up. */

@@ -28,6 +28,10 @@ import { CUSTOM_ICON_SVG } from "./fileType";
 import { autoRenameTarget, isDefaultNoteName } from "./autoRename";
 import { migrateSettings } from "./settingsMigration";
 import {
+	DEFAULT_GRID_COLUMNS,
+	normalizeGridColumns,
+} from "./gridLayout";
+import {
 	DEFAULT_THUMBNAIL_LEVEL,
 	DEFAULT_VIEW_MODE,
 	normalizeThumbnailLevel,
@@ -85,6 +89,8 @@ interface MobileExplorerSettings {
 	thumbnailLevel: ThumbnailLevel;
 	// List (default) or List + image grid (#16). One choice for all folders.
 	viewMode: ViewMode;
+	// Pictures per row in the image grid, 2 to 5 (#16). Default 3.
+	gridColumns: number;
 	// Sub-settings of Show thumbnails for note images (#1). Only used while
 	// the master and Show note preview are on.
 	showNotePreviewThumbnails: boolean;
@@ -121,6 +127,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	notePreviewLines: 2,
 	thumbnailLevel: DEFAULT_THUMBNAIL_LEVEL,
 	viewMode: DEFAULT_VIEW_MODE,
+	gridColumns: DEFAULT_GRID_COLUMNS,
 	showNotePreviewThumbnails: true,
 	notePreviewThumbnailMax: 4,
 	showNotePreviewTags: true,
@@ -482,6 +489,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		this.settings.notePreviewThumbnailMax = clampThumbnailMax(this.settings.notePreviewThumbnailMax);
 		this.settings.thumbnailLevel = normalizeThumbnailLevel(this.settings.thumbnailLevel);
 		this.settings.viewMode = normalizeViewMode(this.settings.viewMode);
+		this.settings.gridColumns = normalizeGridColumns(this.settings.gridColumns);
 		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "newNoteTitles"] as const) {
 			if (typeof this.settings[key] !== "boolean") this.settings[key] = true;
 		}
@@ -573,6 +581,15 @@ export default class MobileExplorerPlugin extends Plugin {
 			next,
 			this.settings.thumbnailLevel
 		);
+		await this.saveData(this.settings);
+		for (const view of this.getViews()) view.onSettingsChanged();
+	}
+
+	/** Columns in the image grid (#16). Saved, then every view is redrawn. */
+	async setGridColumns(columns: number) {
+		const next = normalizeGridColumns(columns);
+		if (next === this.settings.gridColumns) return;
+		this.settings.gridColumns = next;
 		await this.saveData(this.settings);
 		for (const view of this.getViews()) view.onSettingsChanged();
 	}
@@ -870,6 +887,21 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Thumbnails")
 			.setHeading();
+
+		new Setting(containerEl)
+			.setName("Grid columns")
+			.setDesc(
+				"Pictures per row in \"List + image grid\", 2 to 5. " +
+					"More columns make each picture smaller."
+			)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOptions({ "2": "2", "3": "3", "4": "4", "5": "5" })
+					.setValue(String(normalizeGridColumns(this.plugin.settings.gridColumns)))
+					.onChange(async (value) => {
+						await this.plugin.setGridColumns(Number(value));
+					})
+			);
 
 		// Only the level is always usable. The sub-options below keep their
 		// saved values, but are greyed out while the level is Off.

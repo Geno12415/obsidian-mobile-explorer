@@ -58,8 +58,8 @@ describe("resolveNewNoteTitles", () => {
 
 describe("migrateSettings", () => {
 	it("handles null and undefined saved data", () => {
-		expect(migrateSettings(null)).toEqual({ thumbnailLevel: 2, newNoteTitles: true });
-		expect(migrateSettings(undefined)).toEqual({ thumbnailLevel: 2, newNoteTitles: true });
+		expect(migrateSettings(null)).toEqual({ thumbnailLevel: 2, newNoteTitles: true, gridColumns: 3 });
+		expect(migrateSettings(undefined)).toEqual({ thumbnailLevel: 2, newNoteTitles: true, gridColumns: 3 });
 	});
 
 	it("drops every removed key so it is not written back", () => {
@@ -133,5 +133,25 @@ describe("migrateSettings thumbnail level", () => {
 		const out = migrateSettings({ showThumbnails: false });
 		expect(out).not.toHaveProperty("showThumbnails");
 		expect(out.thumbnailLevel).toBe(3);
+	});
+});
+
+describe("migrateSettings grid columns (#16)", () => {
+	it("defaults to 3 when no value is saved", () => {
+		expect(migrateSettings({ viewMode: "grid" }).gridColumns).toBe(3);
+	});
+
+	it("keeps a valid saved count", () => {
+		expect(migrateSettings({ gridColumns: 5 }).gridColumns).toBe(5);
+		expect(migrateSettings({ gridColumns: 2 }).gridColumns).toBe(2);
+	});
+
+	it("clamps an out of range saved count", () => {
+		expect(migrateSettings({ gridColumns: 9 }).gridColumns).toBe(5);
+		expect(migrateSettings({ gridColumns: 0 }).gridColumns).toBe(2);
+	});
+
+	it("falls back to 3 for a bad saved value", () => {
+		expect(migrateSettings({ gridColumns: "many" }).gridColumns).toBe(3);
 	});
 });

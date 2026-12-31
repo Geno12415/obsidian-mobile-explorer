@@ -1,6 +1,8 @@
 // Pure migration of saved plugin settings (settings reorganisation).
 // No Obsidian imports here, so these run under plain vitest.
 
+import { normalizeGridColumns } from "./gridLayout";
+
 /** Keys that were removed or merged. Dropped from data.json on load. */
 export const REMOVED_SETTING_KEYS = [
 	"showThumbnails",
@@ -58,6 +60,8 @@ export function migrateSettings(
 	const out: Record<string, unknown> = { ...raw };
 	out.thumbnailLevel = resolveThumbnailLevel(raw);
 	out.newNoteTitles = resolveNewNoteTitles(raw);
+	// Grid columns (#16): saved value kept if valid, otherwise 3.
+	out.gridColumns = normalizeGridColumns(raw.gridColumns);
 	for (const key of REMOVED_SETTING_KEYS) delete out[key];
 	return out;
 }

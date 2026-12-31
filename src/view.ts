@@ -34,6 +34,13 @@ import {
 	splitPreviewParts,
 } from "./preview";
 import { buildThumbGrid } from "./thumbGrid";
+import {
+	gridColumnsClass,
+	gridPictureBucket,
+	normalizeGridColumns,
+	GRID_COLUMNS_MAX,
+	GRID_COLUMNS_MIN,
+} from "./gridLayout";
 import { allowImageFileThumb, allowMediaRowThumb, allowNoteImageThumbs } from "./thumbGate";
 import { loadMediaThumb, peekMediaThumb } from "./mediaThumbLoader";
 import {
@@ -1750,6 +1757,17 @@ export class MobileExplorerView extends ItemView {
 					.onClick(() => void this.plugin.setViewMode(mode))
 			);
 		}
+		// Grid columns (#16): 2 to 5 per row, used by the grid only.
+		const columns = normalizeGridColumns(this.plugin.settings.gridColumns);
+		menu.addItem((item) => item.setTitle("Columns").setIsLabel(true));
+		for (let n = GRID_COLUMNS_MIN; n <= GRID_COLUMNS_MAX; n++) {
+			menu.addItem((item) =>
+				item
+					.setTitle(`${n} columns`)
+					.setChecked(columns === n)
+					.onClick(() => void this.plugin.setGridColumns(n))
+			);
+		}
 		menu.addSeparator();
 		menu.addItem((item) =>
 			item
@@ -2206,8 +2224,17 @@ export class MobileExplorerView extends ItemView {
 
 		if (gridFiles.length > 0) {
 			const grid = target.createDiv("mobile-explorer-section mobile-explorer-grid");
+			// Columns (#16) set the cell size; the picture is made at that size
+			// times the screen density, so it stays sharp (see gridLayout.ts).
+			const columns = normalizeGridColumns(this.plugin.settings.gridColumns);
+			grid.addClass(gridColumnsClass(columns));
+			const edge = gridPictureBucket(
+				grid.clientWidth,
+				columns,
+				activeWindow.devicePixelRatio
+			);
 			for (const file of gridFiles) {
-				const el = this.renderGridItem(grid, file);
+				const el = this.renderGridItem(grid, file, edge);
 				if (track) this.itemEls.set(file.path, el);
 				if (restorePath && file.path === restorePath) restoreEl = el;
 			}
@@ -2223,14 +2250,14 @@ export class MobileExplorerView extends ItemView {
 	 * or at level 3), the name under it, a pin corner and a selection tick. It
 	 * takes the same taps, long-press, selection and drag as a row.
 	 */
-	private renderGridItem(container: HTMLElement, file: TFile): HTMLElement {
+	private renderGridItem(container: HTMLElement, file: TFile, edge: number): HTMLElement {
 		const item = container.createDiv({ cls: "mobile-explorer-grid-item is-file" });
 		const thumb = item.createDiv("mobile-explorer-grid-thumb");
 		// The type icon holds the square until a picture is ready, and stays
 		// on level 3 or when a picture fails.
 		this.showGridIcon(thumb, file);
 		if (gridCellShowsPicture(this.plugin.settings.thumbnailLevel, file.extension)) {
-			this.showGridThumb(item, thumb, file);
+			this.showGridThumb(item, thumb, file, edge);
 		}
 		item.createDiv({ cls: "mobile-explorer-grid-name", text: file.basename });
 		setIcon(item.createDiv("mobile-explorer-grid-check"), "check");
@@ -2258,7 +2285,7 @@ export class MobileExplorerView extends ItemView {
 	 * and it is asked for again when the cell comes back. Only that cell's
 	 * picture changes, so the list is not rebuilt.
 	 */
-	private showGridThumb(item: HTMLElement, thumb: HTMLElement, file: TFile) {
+	private showGridThumb(item: HTMLElement, thumb: HTMLElement, file: TFile, edge: number) {
 		const apply = (url: string) => {
 			this.endGridWait(item);
 			if (!url || !item.isConnected) return;
@@ -2269,13 +2296,18 @@ export class MobileExplorerView extends ItemView {
 			img.draggable = false;
 			img.alt = "";
 		};
-		const cached = peekMediaThumb(file);
+		const cached = peekMediaThumb(file, edge);
 		if (cached !== null) {
 			apply(cached);
 			return;
 		}
 		const load = (): void => {
-			loadMediaThumb(file, this.app, () => item.isConnected && this.gridVisible.has(item))
+			loadMediaThumb(
+				file,
+				this.app,
+				() => item.isConnected && this.gridVisible.has(item),
+				edge
+			)
 				.then((url) => {
 					if (url === null) {
 						// Scrolled away before it started: wait for the next time it is seen.
