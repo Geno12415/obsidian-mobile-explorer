@@ -35,6 +35,8 @@ import {
 	splitPreviewParts,
 } from "./preview";
 import { buildThumbGrid } from "./thumbGrid";
+import { mediaThumbKind } from "./mediaThumb";
+import { loadMediaThumb, peekMediaThumb } from "./mediaThumbLoader";
 import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import {
 	invalidateNotePreview,
@@ -2269,6 +2271,15 @@ export class MobileExplorerView extends ItemView {
 			img.alt = "";
 		} else {
 			setIcon(icon, "file-text");
+			// Video and PDF files get a first-frame or first-page thumbnail (#26).
+			// The type icon stays until one is ready, and on any failure.
+			if (
+				this.plugin.settings.showNotePreview &&
+				this.plugin.settings.showMediaThumbnails &&
+				mediaThumbKind(file.extension)
+			) {
+				this.showMediaRowThumb(item, icon, file);
+			}
 		}
 
 		const content = item.createDiv("mobile-explorer-item-content");
@@ -2441,6 +2452,34 @@ export class MobileExplorerView extends ItemView {
 				.then((preview) => apply(preview))
 				.catch((error: unknown) => {
 					console.error("Mobile Explorer: note preview failed", error);
+				});
+		});
+	}
+
+	/** Swap the type icon of a video or PDF row for its thumbnail (#26). */
+	private showMediaRowThumb(item: HTMLElement, icon: HTMLElement, file: TFile) {
+		const apply = (url: string) => {
+			if (!url || !item.isConnected) return;
+			icon.empty();
+			item.addClass("has-image-thumb");
+			const img = icon.createEl("img", { cls: "mobile-explorer-item-image-thumb" });
+			img.src = url;
+			img.decoding = "async";
+			img.draggable = false;
+			img.alt = "";
+		};
+		const cached = peekMediaThumb(file);
+		if (cached !== null) {
+			apply(cached);
+			return;
+		}
+		this.whenPreviewVisible(item, () => {
+			loadMediaThumb(file, this.app, () => item.isConnected)
+				.then((url) => {
+					if (url !== null) apply(url);
+				})
+				.catch((error: unknown) => {
+					console.error("Mobile Explorer: media thumbnail failed", error);
 				});
 		});
 	}

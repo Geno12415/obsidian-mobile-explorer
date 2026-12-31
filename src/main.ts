@@ -19,6 +19,7 @@ import {
 	updateModifiedBanners,
 } from "./modifiedBanner";
 import { clearNotePreviewCache } from "./previewCache";
+import { clearMediaThumbCache } from "./mediaThumbLoader";
 import { clampPreviewLines, clampThumbnailMax } from "./preview";
 import { isPathAtOrUnder, prunePins, rebasePath, rebasePins, type SortOrder } from "./pins";
 import type { CounterMode } from "./counters";
@@ -73,6 +74,8 @@ interface MobileExplorerSettings {
 	showNotePreviewThumbnails: boolean;
 	// Most thumbnails per note row, 1 to 4, spread across the note (#1).
 	notePreviewThumbnailMax: number;
+	/** Row thumbnails for video and PDF files (#26). Needs Show note preview. */
+	showMediaThumbnails: boolean;
 	showNotePreviewTags: boolean;
 	showNotePreviewAliases: boolean;
 	// Excerpt for TXT, JSON and similar files (#1). Only used while the master is on.
@@ -107,6 +110,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	notePreviewLines: 2,
 	showNotePreviewThumbnails: true,
 	notePreviewThumbnailMax: 4,
+	showMediaThumbnails: true,
 	showNotePreviewTags: true,
 	showNotePreviewAliases: true,
 	showNotePreviewTextFiles: true,
@@ -346,6 +350,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		this.refreshModifiedBanners.cancel();
 		updateModifiedBanners(this.app, false);
 		clearNotePreviewCache();
+		clearMediaThumbCache();
 	}
 
 	/** Restart the wait for one note; the rename runs when it ends (#24). */
@@ -464,7 +469,7 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.previewPropertyKey = "";
 		this.settings.notePreviewLines = clampPreviewLines(this.settings.notePreviewLines);
 		this.settings.notePreviewThumbnailMax = clampThumbnailMax(this.settings.notePreviewThumbnailMax);
-		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "showNotePreviewTextFiles"] as const) {
+		for (const key of ["showNotePreviewThumbnails", "showMediaThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "showNotePreviewTextFiles"] as const) {
 			if (typeof this.settings[key] !== "boolean") this.settings[key] = true;
 		}
 		if (typeof this.settings.newNoteH1AndCreated !== "boolean")
@@ -806,6 +811,18 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					.setValue(String(this.plugin.settings.notePreviewThumbnailMax))
 					.onChange(async (value) => {
 						this.plugin.settings.notePreviewThumbnailMax = clampThumbnailMax(Number(value));
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Thumbnails for video and PDF files")
+			.setDesc("Show the first frame of videos and the first page of PDF files in the list. Only works when note previews are on.")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showMediaThumbnails)
+					.onChange(async (value) => {
+						this.plugin.settings.showMediaThumbnails = value;
 						await this.plugin.saveSettings();
 					})
 			);
