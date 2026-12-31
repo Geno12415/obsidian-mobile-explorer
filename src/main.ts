@@ -26,6 +26,7 @@ import type { CounterMode } from "./counters";
 import { printNote } from "./print";
 import { CUSTOM_ICON_SVG } from "./fileType";
 import { autoRenameTarget, isDefaultNoteName } from "./autoRename";
+import { migrateSettings } from "./settingsMigration";
 
 interface Shortcut {
 	folder: string;
@@ -70,22 +71,22 @@ interface MobileExplorerSettings {
 	previewPropertyKey: string;
 	// Lines of excerpt per note row, 1 to 3 (#1).
 	notePreviewLines: number;
-	// Sub-settings of Show note preview (#1). Only used while it is on.
+	// Master switch for every thumbnail: note images, image files, video
+	// first frames and PDF first pages (#26). On by default. Off means
+	// nothing thumbnail-related is loaded or drawn.
+	showThumbnails: boolean;
+	// Sub-settings of Show thumbnails for note images (#1). Only used while
+	// the master and Show note preview are on.
 	showNotePreviewThumbnails: boolean;
 	// Most thumbnails per note row, 1 to 4, spread across the note (#1).
 	notePreviewThumbnailMax: number;
-	/** Row thumbnails for video and PDF files (#26). Needs Show note preview. */
-	showMediaThumbnails: boolean;
 	showNotePreviewTags: boolean;
 	showNotePreviewAliases: boolean;
-	// Excerpt for TXT, JSON and similar files (#1). Only used while the master is on.
-	showNotePreviewTextFiles: boolean;
 	// New notes start with the file name as H1 plus a created date in YAML
-	// (#7). Off by default; existing notes are never touched.
-	newNoteH1AndCreated: boolean;
-	// Rename a note still named Untitled from its first heading (#24).
-	// Off by default; named notes are never renamed.
-	autoRenameUntitled: boolean;
+	// (#7), and a note named Untitled is renamed from its first heading (#24),
+	// including notes created outside the plugin. One switch since the
+	// settings reorganisation. On by default.
+	newNoteTitles: boolean;
 	// Show the last modified date and time at the top of each note (#7).
 	// Display only, off by default; never writes to any file.
 	showLastModified: boolean;
@@ -108,14 +109,12 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	showNotePreview: false,
 	previewPropertyKey: "",
 	notePreviewLines: 2,
+	showThumbnails: true,
 	showNotePreviewThumbnails: true,
 	notePreviewThumbnailMax: 4,
-	showMediaThumbnails: true,
 	showNotePreviewTags: true,
 	showNotePreviewAliases: true,
-	showNotePreviewTextFiles: true,
-	newNoteH1AndCreated: false,
-	autoRenameUntitled: true,
+	newNoteTitles: true,
 	showLastModified: false,
 };
 
@@ -314,7 +313,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		// typing pauses. Only notes still named Untitled are considered.
 		this.registerEvent(
 			this.app.workspace.on("editor-change", (_editor, info) => {
-				if (!this.settings.autoRenameUntitled) return;
+				if (!this.settings.newNoteTitles) return;
 				const file = info.file;
 				if (file && isDefaultNoteName(file.basename))
 					this.scheduleAutoRename(file.path);
@@ -372,7 +371,7 @@ export default class MobileExplorerPlugin extends Plugin {
 	 * user sees, not what was last saved. Uses renameFile so links update.
 	 */
 	private async runAutoRename(path: string) {
-		if (!this.settings.autoRenameUntitled) return;
+		if (!this.settings.newNoteTitles) return;
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) return;
 
@@ -437,10 +436,11 @@ export default class MobileExplorerPlugin extends Plugin {
 	}
 
 	async loadSettings() {
+		// Old saved keys are migrated and dropped here (settings reorganisation).
 		this.settings = Object.assign(
 			{},
 			DEFAULT_SETTINGS,
-			(await this.loadData()) as Partial<MobileExplorerSettings>
+			migrateSettings((await this.loadData()) as Record<string, unknown> | null) as Partial<MobileExplorerSettings>
 		);
 		if (!Array.isArray(this.settings.pinned)) this.settings.pinned = [];
 		if (typeof this.settings.hideAttachments !== "boolean")
@@ -469,13 +469,9 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.previewPropertyKey = "";
 		this.settings.notePreviewLines = clampPreviewLines(this.settings.notePreviewLines);
 		this.settings.notePreviewThumbnailMax = clampThumbnailMax(this.settings.notePreviewThumbnailMax);
-		for (const key of ["showNotePreviewThumbnails", "showMediaThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "showNotePreviewTextFiles"] as const) {
+		for (const key of ["showThumbnails", "showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "newNoteTitles"] as const) {
 			if (typeof this.settings[key] !== "boolean") this.settings[key] = true;
 		}
-		if (typeof this.settings.newNoteH1AndCreated !== "boolean")
-			this.settings.newNoteH1AndCreated = false;
-		if (typeof this.settings.autoRenameUntitled !== "boolean")
-			this.settings.autoRenameUntitled = true;
 		if (typeof this.settings.showLastModified !== "boolean")
 			this.settings.showLastModified = false;
 	}
@@ -694,18 +690,103 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Hide attachments and non-Markdown files")
+			.setName("Folder counter")
 			.setDesc(
-				"Hide images, video, audio, PDF, archives, and other non-note files. " +
-					"Folders, Markdown, Canvas, and Base stay visible. Off by default."
+				"How item counts appear on folders and in the header. " +
+					"Recursive includes everything inside subfolders."
+			)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption("current", "This folder only")
+					.addOption("recursive", "Including subfolders")
+					.addOption("hidden", "Hidden")
+					.setValue(this.plugin.settings.counterMode ?? "current")
+					.onChange((value) =>
+						void this.plugin.setCounterMode(value as import("./counters").CounterMode)
+					)
+			);
+
+		new Setting(containerEl)
+			.setName("Auto-reveal active file")
+			.setDesc(
+				"When you open a note, jump to its folder and highlight it, like the core file explorer."
 			)
 			.addToggle((toggle) =>
 				toggle
-					.setValue(this.plugin.settings.hideAttachments)
+					.setValue(this.plugin.settings.autoReveal)
+					.onChange((value) => void this.plugin.setAutoReveal(value))
+			);
+
+		new Setting(containerEl)
+			.setName("Note rows")
+			.setHeading();
+
+		new Setting(containerEl)
+			.setName("Show note preview")
+			.setDesc(
+				"Show the first lines of each note in the list, with its tags, " +
+					"aliases, and first image. Text files such as .txt and .json " +
+					"show their start too. Files over 1 MB are skipped."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showNotePreview)
 					.onChange(async (value) => {
-						this.plugin.settings.hideAttachments = value;
+						this.plugin.settings.showNotePreview = value;
 						await this.plugin.saveSettings();
-						for (const view of this.plugin.getViews()) view.onSettingsChanged();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview lines")
+			.setDesc("How many lines of each note to show in the list.")
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOptions({ "1": "1 line", "2": "2 lines", "3": "3 lines" })
+					.setValue(String(this.plugin.settings.notePreviewLines))
+					.onChange(async (value) => {
+						this.plugin.settings.notePreviewLines = clampPreviewLines(Number(value));
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview tags")
+			.setDesc("Show the note's tags under its preview.")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showNotePreviewTags)
+					.onChange(async (value) => {
+						this.plugin.settings.showNotePreviewTags = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview aliases")
+			.setDesc("Show the note's aliases under its preview.")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showNotePreviewAliases)
+					.onChange(async (value) => {
+						this.plugin.settings.showNotePreviewAliases = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Preview property")
+			.setDesc(
+				"YAML property to show on note preview rows, for example " +
+					"status. Empty hides it."
+			)
+			.addText((text) =>
+				text
+					.setPlaceholder("Status")
+					.setValue(this.plugin.settings.previewPropertyKey)
+					.onChange(async (value) => {
+						this.plugin.settings.previewPropertyKey = value.trim();
+						await this.plugin.saveSettings();
 					})
 			);
 
@@ -741,6 +822,84 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("Show last modified time")
+			.setDesc(
+				"Show the last modified date and time at the top of each note. " +
+					"Display only; note files are never changed."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showLastModified)
+					.onChange(async (value) => {
+						this.plugin.settings.showLastModified = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshModifiedBanners();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Thumbnails")
+			.setHeading();
+
+		// Only the master switch is always usable. The two sub-options below
+		// keep their saved values, but are greyed out while the master is off.
+		const thumbSubSettings: Setting[] = [];
+
+		new Setting(containerEl)
+			.setName("Show thumbnails")
+			.setDesc(
+				"Master switch for all thumbnails: images from notes, image files, " +
+					"the first frame of videos, and the first page of PDFs. When off, " +
+					"none of them load. Image files also need Show note preview."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.showThumbnails)
+					.onChange(async (value) => {
+						this.plugin.settings.showThumbnails = value;
+						await this.plugin.saveSettings();
+						for (const sub of thumbSubSettings) sub.setDisabled(!value);
+					})
+			);
+
+		thumbSubSettings.push(
+			new Setting(containerEl)
+				.setName("Preview thumbnails")
+				.setDesc("Show small images from inside each note.")
+				.addToggle((toggle) =>
+					toggle
+						.setValue(this.plugin.settings.showNotePreviewThumbnails)
+						.onChange(async (value) => {
+							this.plugin.settings.showNotePreviewThumbnails = value;
+							await this.plugin.saveSettings();
+						})
+				)
+		);
+
+		thumbSubSettings.push(
+			new Setting(containerEl)
+				.setName("Max thumbnails")
+				.setDesc("How many images to show per note, 1 to 4. They are picked across the whole note.")
+				.addDropdown((dropdown) =>
+					dropdown
+						.addOptions({ "1": "1", "2": "2", "3": "3", "4": "4" })
+						.setValue(String(this.plugin.settings.notePreviewThumbnailMax))
+						.onChange(async (value) => {
+							this.plugin.settings.notePreviewThumbnailMax = clampThumbnailMax(Number(value));
+							await this.plugin.saveSettings();
+						})
+				)
+		);
+
+		for (const sub of thumbSubSettings) {
+			sub.setDisabled(!this.plugin.settings.showThumbnails);
+		}
+
+		new Setting(containerEl)
+			.setName("File types")
+			.setHeading();
+
+		new Setting(containerEl)
 			.setName("Show file type icon")
 			.setDesc("Show a small file-type icon at the start of each file's title in the list.")
 			.addToggle((toggle) =>
@@ -763,198 +922,44 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Show note preview")
+			.setName("Filters")
+			.setHeading();
+
+		new Setting(containerEl)
+			.setName("Hide attachments and non-Markdown files")
 			.setDesc(
-				"Show the first lines of each note in the list, with its tags, " +
-					"aliases, and first image."
+				"Hide images, video, audio, PDF, archives, and other non-note files. " +
+					"Folders, Markdown, Canvas, and Base stay visible. Off by default."
 			)
 			.addToggle((toggle) =>
 				toggle
-					.setValue(this.plugin.settings.showNotePreview)
+					.setValue(this.plugin.settings.hideAttachments)
 					.onChange(async (value) => {
-						this.plugin.settings.showNotePreview = value;
+						this.plugin.settings.hideAttachments = value;
 						await this.plugin.saveSettings();
+						for (const view of this.plugin.getViews()) view.onSettingsChanged();
 					})
 			);
 
 		new Setting(containerEl)
-			.setName("Preview lines")
-			.setDesc("How many lines of each note to show in the list.")
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOptions({ "1": "1 line", "2": "2 lines", "3": "3 lines" })
-					.setValue(String(this.plugin.settings.notePreviewLines))
-					.onChange(async (value) => {
-						this.plugin.settings.notePreviewLines = clampPreviewLines(Number(value));
-						await this.plugin.saveSettings();
-					})
-			);
+			.setName("New notes")
+			.setHeading();
 
 		new Setting(containerEl)
-			.setName("Preview thumbnails")
-			.setDesc("Show small images from inside each note.")
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.showNotePreviewThumbnails)
-					.onChange(async (value) => {
-						this.plugin.settings.showNotePreviewThumbnails = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName("Max thumbnails")
-			.setDesc("How many images to show per note, 1 to 4. They are picked across the whole note.")
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOptions({ "1": "1", "2": "2", "3": "3", "4": "4" })
-					.setValue(String(this.plugin.settings.notePreviewThumbnailMax))
-					.onChange(async (value) => {
-						this.plugin.settings.notePreviewThumbnailMax = clampThumbnailMax(Number(value));
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName("Thumbnails for video and PDF files")
-			.setDesc("Show the first frame of videos and the first page of PDF files in the list. Only works when note previews are on.")
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.showMediaThumbnails)
-					.onChange(async (value) => {
-						this.plugin.settings.showMediaThumbnails = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName("Preview tags")
-			.setDesc("Show the note's tags under its preview.")
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.showNotePreviewTags)
-					.onChange(async (value) => {
-						this.plugin.settings.showNotePreviewTags = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName("Preview aliases")
-			.setDesc("Show the note's aliases under its preview.")
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.showNotePreviewAliases)
-					.onChange(async (value) => {
-						this.plugin.settings.showNotePreviewAliases = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName("Preview text files (txt, JSON…)")
+			.setName("Titles for new notes")
 			.setDesc(
-				"Show the start of .txt, .json and similar text files under their " +
-					"name, when note preview is on. Files over 1 MB are skipped."
+				"New notes start with an empty heading and a created date in YAML. " +
+					"A note named Untitled, including one made outside this plugin, " +
+					"is renamed from its first heading after you stop typing. Notes " +
+					"with a name are never renamed. Links update."
 			)
 			.addToggle((toggle) =>
 				toggle
-					.setValue(this.plugin.settings.showNotePreviewTextFiles)
+					.setValue(this.plugin.settings.newNoteTitles)
 					.onChange(async (value) => {
-						this.plugin.settings.showNotePreviewTextFiles = value;
+						this.plugin.settings.newNoteTitles = value;
 						await this.plugin.saveSettings();
 					})
-			);
-
-		new Setting(containerEl)
-			.setName("Preview property")
-			.setDesc(
-				"YAML property to show on note preview rows, for example " +
-					"status. Empty hides it."
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder("Status")
-					.setValue(this.plugin.settings.previewPropertyKey)
-					.onChange(async (value) => {
-						this.plugin.settings.previewPropertyKey = value.trim();
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName("Add title and created date to new notes")
-			.setDesc(
-				"New notes start with an empty heading and a created date in " +
-					"YAML. Existing notes are never changed."
-			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.newNoteH1AndCreated)
-					.onChange(async (value) => {
-						this.plugin.settings.newNoteH1AndCreated = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName("Rename untitled notes from first heading")
-			.setDesc(
-				"A note still named Untitled is renamed to its first heading " +
-					"after you stop typing for a moment. Notes with a name are " +
-					"never renamed. Links update."
-			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.autoRenameUntitled)
-					.onChange(async (value) => {
-						this.plugin.settings.autoRenameUntitled = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName("Show last modified time")
-			.setDesc(
-				"Show the last modified date and time at the top of each note. " +
-					"Display only; note files are never changed."
-			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.showLastModified)
-					.onChange(async (value) => {
-						this.plugin.settings.showLastModified = value;
-						await this.plugin.saveSettings();
-						this.plugin.refreshModifiedBanners();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName("Folder counter")
-			.setDesc(
-				"How item counts appear on folders and in the header. " +
-					"Recursive includes everything inside subfolders."
-			)
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption("current", "This folder only")
-					.addOption("recursive", "Including subfolders")
-					.addOption("hidden", "Hidden")
-					.setValue(this.plugin.settings.counterMode ?? "current")
-					.onChange((value) =>
-						void this.plugin.setCounterMode(value as import("./counters").CounterMode)
-					)
-			);
-
-		new Setting(containerEl)
-			.setName("Auto-reveal active file")
-			.setDesc(
-				"When you open a note, jump to its folder and highlight it, like the core file explorer."
-			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.autoReveal)
-					.onChange((value) => void this.plugin.setAutoReveal(value))
 			);
 
 		new Setting(containerEl)

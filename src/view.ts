@@ -29,13 +29,12 @@ import {
 	clampPreviewLines,
 	clampThumbnailMax,
 	getPropertyValue,
-	isImageExtension,
 	isPlainTextExtension,
 	pickSpreadImages,
 	splitPreviewParts,
 } from "./preview";
 import { buildThumbGrid } from "./thumbGrid";
-import { mediaThumbKind } from "./mediaThumb";
+import { allowImageFileThumb, allowMediaRowThumb, allowNoteImageThumbs } from "./thumbGate";
 import { loadMediaThumb, peekMediaThumb } from "./mediaThumbLoader";
 import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import {
@@ -2260,7 +2259,7 @@ export class MobileExplorerView extends ItemView {
 		});
 
 		const icon = item.createDiv("mobile-explorer-item-icon");
-		if (this.plugin.settings.showNotePreview && isImageExtension(file.extension)) {
+		if (allowImageFileThumb(this.plugin.settings, file.extension)) {
 			// Image files show a small thumbnail in place of the file icon (#1).
 			// getResourcePath carries the mtime, so edits bust the cache.
 			item.addClass("has-image-thumb");
@@ -2273,11 +2272,7 @@ export class MobileExplorerView extends ItemView {
 			setIcon(icon, "file-text");
 			// Video and PDF files get a first-frame or first-page thumbnail (#26).
 			// The type icon stays until one is ready, and on any failure.
-			if (
-				this.plugin.settings.showNotePreview &&
-				this.plugin.settings.showMediaThumbnails &&
-				mediaThumbKind(file.extension)
-			) {
+			if (allowMediaRowThumb(this.plugin.settings, file.extension)) {
 				this.showMediaRowThumb(item, icon, file);
 			}
 		}
@@ -2353,14 +2348,14 @@ export class MobileExplorerView extends ItemView {
 
 	/**
 	 * Rows that get an excerpt: Markdown notes, and text files (TXT, JSON…)
-	 * when their sub-setting is on and the file is small enough to read.
+	 * that are small enough to read. Text previews are always on with note
+	 * preview (#1, owner asked to drop the separate toggle).
 	 */
 	private isPreviewableFile(file: TFile): boolean {
 		const settings = this.plugin.settings;
 		if (!settings.showNotePreview) return false;
 		if (file.extension === "md") return true;
 		return (
-			settings.showNotePreviewTextFiles &&
 			isPlainTextExtension(file.extension) &&
 			canPreviewTextSize(file.stat.size)
 		);
@@ -2426,7 +2421,7 @@ export class MobileExplorerView extends ItemView {
 			for (const tag of tagChips) {
 				foot.createSpan({ cls: "mobile-explorer-item-tag", text: tag });
 			}
-			if (settings.showNotePreviewThumbnails && preview.imagePaths.length > 0) {
+			if (allowNoteImageThumbs(settings) && preview.imagePaths.length > 0) {
 				const images = preview.imagePaths
 					.map((path) => this.app.vault.getAbstractFileByPath(path))
 					.filter((image): image is TFile => image instanceof TFile);
@@ -2900,7 +2895,7 @@ export class MobileExplorerView extends ItemView {
 							path,
 							newNoteContent(
 								new Date(),
-								this.plugin.settings.newNoteH1AndCreated
+								this.plugin.settings.newNoteTitles
 							)
 						);
 						void this.app.workspace.getLeaf(false).openFile(newFile);
@@ -3473,7 +3468,7 @@ export class MobileExplorerView extends ItemView {
 			path,
 			newNoteContent(
 				new Date(),
-				this.plugin.settings.newNoteH1AndCreated
+				this.plugin.settings.newNoteTitles
 			)
 		);
 		this.openFile(file);
