@@ -46,6 +46,13 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - Docs-only commits use `[skip ci]`; code commits include their docs update in the same commit.
 - The same applies to the repo and the issues: when a decision touches a ticket, comment the decision (with date) on that ticket and fix its title/body/labels if they are now wrong; when it touches other repo files (README.md, AGENTS.md, issue templates, settings text), update those too. Only touch what is actually related to the decision.
 
+### 0.4d Sign your work with your agent name (owner rule, 2026-12-31)
+- Every agent must write its own name (the same `agent: <name>` used in the "Working on #N" claim) on everything it does in the repo, so the owner can tell who did what:
+  - Commits: put `Agent: <name>` as the last line of the commit message (a trailer), on code and docs commits alike.
+  - Issues and comments: start or end every issue, comment, and label-change note with `(agent: <name>)`.
+  - Any other repo write (new issue, release note, docs edit, PR text if one is ever allowed): include `agent: <name>` in it.
+- Use a stable, honest name (for example `Qwen`, `Hark`, `Hyv worker`). Never leave it out, and never use another agent's name.
+
 ### 0.5 Known platform facts (save the next agent a week)
 - Obsidian 1.16+ on Android draws the sidebar in its own WebView (`body.is-sidebar-web-view`, `has-native-chrome`). The vault-name bar and the bottom tab selector are **native Android UI**, not DOM: no plugin can hide them. Our root title is hidden there instead (`is-native-duplicate`, 1.0.51). Ten attempts (1.0.35-1.0.50) failed before this was proven with the `Header diagnostic` command.
 - Use the drawer's own `ownerDocument` for drawer DOM queries, not `activeDocument`.
