@@ -26,8 +26,11 @@ export interface ZoneHit {
 /** Width of the left-edge strip that goes up a folder during a drag. */
 export const EDGE_STRIP_PX = 48;
 
-/** Finger slop: a button or the back block still counts this far outside. */
-export const HIT_SLOP_PX = 6;
+/**
+ * Finger slop (1.0.81, #16): a button or the back block still counts this far
+ * outside its edges. Was 6px, too small for a fingertip on the header buttons.
+ */
+export const HIT_SLOP_PX = 10;
 
 /** Lower value wins when two zones overlap: buttons before the back block. */
 const PRIORITY: Record<Exclude<DragZone, "none">, number> = {
@@ -100,4 +103,37 @@ export function dragZoneAction(zone: DragZone): DragZoneAction {
 		default:
 			return "none";
 	}
+}
+
+/** How a drag ends when a DOM event says so. "drop" moves; "cancel" does not. */
+export type DragEndKind = "drop" | "cancel";
+
+/**
+ * The end of a drag for each event the document-level safety net listens to
+ * (1.0.81, #16). Lift or pointer-up drops, cancel events and a native dragend
+ * never move anything on their own. Null for any other event.
+ */
+export function dragEndKindFor(eventType: string): DragEndKind | null {
+	switch (eventType) {
+		case "touchend":
+		case "pointerup":
+			return "drop";
+		case "touchcancel":
+		case "pointercancel":
+		case "dragend":
+		case "visibilitychange":
+			return "cancel";
+		default:
+			return null;
+	}
+}
+
+/**
+ * Whether a list re-render should end a drag that is running (1.0.81, #16).
+ * A re-render during a drag removes the row the finger is on, so the drag
+ * ends unless the re-render is the drag's own spring navigation, which keeps
+ * the finger's drag going in the folder it reaches.
+ */
+export function shouldEndDragOnRender(dragActive: boolean, springCarry: boolean): boolean {
+	return dragActive && !springCarry;
 }

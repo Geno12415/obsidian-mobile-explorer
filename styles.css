@@ -1136,15 +1136,18 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	border-radius: 50%;
 }
 
-/* Left-edge go-up strip, shown only during a drag (#16, 1.0.80). */
+/* Left-edge go-up strip, shown only during a drag (#16, 1.0.80).
+   1.0.81: it is see-through until the finger is over it, so no dark band
+   shows. The full height of the list area; the side follows the layout
+   direction, the same side as the back arrow. */
 .mobile-explorer-edge-strip {
 	position: absolute;
 	top: 0;
 	bottom: 0;
 	left: 0;
-	z-index: 5;
-	background: var(--background-secondary);
-	opacity: 0.6;
+	width: 48px;
+	z-index: 20;
+	background: transparent;
 	pointer-events: auto;
 }
 .mobile-explorer-edge-strip.is-rtl {
@@ -1152,10 +1155,14 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	right: 0;
 }
 .mobile-explorer-edge-strip.is-drop-target {
-	opacity: 1;
 	background: var(--background-modifier-hover);
-	box-shadow: inset 2px 0 0 var(--interactive-accent);
+	box-shadow: inset -2px 0 0 var(--interactive-accent);
 }
 .mobile-explorer-edge-strip.is-rtl.is-drop-target {
-	box-shadow: inset -2px 0 0 var(--interactive-accent);
+	box-shadow: inset 2px 0 0 var(--interactive-accent);
+}
+
+/* A list kept hidden while a drag that started on it is still running (1.0.81). */
+.mobile-explorer-list.is-parked {
+	display: none;
 }

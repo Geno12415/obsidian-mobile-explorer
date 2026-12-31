@@ -64,9 +64,11 @@ import { ConfirmTrashModal } from "./confirmTrash";
 import {
 	EDGE_STRIP_PX,
 	HIT_SLOP_PX,
+	dragEndKindFor,
 	dragZoneAction,
 	edgeStripRect,
 	inflateRect,
+	shouldEndDragOnRender,
 	zoneAt,
 	type DragZone,
 	type ZoneHit,
@@ -186,6 +188,11 @@ export class MobileExplorerView extends ItemView {
 	// Left-edge go-up strip, present only while items are dragged (#16, 1.0.80).
 	private edgeStripEl: HTMLElement | null = null;
 	private touchGhostEl: HTMLElement | null = null;
+	// Old lists kept in the DOM while a drag runs, so the row the finger is on
+	// still gets its end events (1.0.81, #16). Hidden, and removed at drag end.
+	private parkedLists: HTMLElement[] = [];
+	// True only while a spring navigation re-renders under a running drag (1.0.81).
+	private dragCarryOver = false;
 	// Ghost size measured once at drag start, while the box sits at its
 	// final width. Re-reading offsetWidth on every touchmove is unsafe:
 	// once a transform is applied the measured width can collapse, and
@@ -296,6 +303,7 @@ export class MobileExplorerView extends ItemView {
 				void this.moveItemsToFolder(this.draggedPaths, this.currentFolder),
 		});
 
+		this.registerDragSafetyNet();
 		this.registerVaultEvents();
 		this.setupDrawerHeader();
 		this.setupSwipeBack();
@@ -346,7 +354,7 @@ export class MobileExplorerView extends ItemView {
 		}
 		this.drawerSwitcherRendered = false;
 		this.cancelPendingRefresh();
-		if (this.touchGhostEl) this.endTouchDrag(false);
+		this.endOrphanedDrag(false);
 	}
 
 	// --- Mobile drawer header ---
@@ -552,6 +560,45 @@ export class MobileExplorerView extends ItemView {
 	/** The document this view renders in (the sidebar WebView on Android 1.16+). */
 	private viewDoc(): Document {
 		return this.containerEl.ownerDocument;
+	}
+
+	/**
+	 * Global safety net for a drag (1.0.81, #16). The row the finger started on
+	 * can be removed by a list change, and then its own end events never come.
+	 * The document hears the lift, the cancel and the hidden-app events instead,
+	 * and ends the drag once. Registered with the view, so Obsidian removes it on close.
+	 */
+	private registerDragSafetyNet() {
+		const doc = this.viewDoc();
+		const types = ["touchend", "touchcancel", "pointerup", "pointercancel", "dragend"] as const;
+		for (const type of types) {
+			this.registerDomEvent(doc, type, () => {
+				const kind = dragEndKindFor(type);
+				if (kind) this.endOrphanedDrag(kind === "drop");
+			});
+		}
+		this.registerDomEvent(doc, "visibilitychange", () => {
+			if (doc.hidden) this.endOrphanedDrag(false);
+		});
+	}
+
+	/** Ends a drag that is still running, with or without a drop. Does nothing otherwise. */
+	private endOrphanedDrag(drop: boolean) {
+		if (!this.touchGhostEl && this.draggedPaths.length === 0 && !this.edgeStripEl) return;
+		this.endTouchDrag(drop);
+	}
+
+	/** Removes every drop highlight in the view, including ones on rows that were replaced. */
+	private clearDropHighlights() {
+		this.containerEl
+			.querySelectorAll<HTMLElement>(".is-drop-target")
+			.forEach((el) => el.removeClass("is-drop-target"));
+	}
+
+	/** Removes the old lists that were kept while a drag ran. */
+	private releaseParkedLists() {
+		for (const list of this.parkedLists) list.remove();
+		this.parkedLists = [];
 	}
 
 	/** Size of `doc`'s viewport: the visual viewport (what touch coordinates use) first. */
@@ -1477,6 +1524,8 @@ export class MobileExplorerView extends ItemView {
 		}
 
 		this.listEl = newList;
+		// The strip stays above the new list.
+		if (this.edgeStripEl) this.wrapperEl.appendChild(this.edgeStripEl);
 		update();
 
 		void newList.offsetHeight;
@@ -1490,7 +1539,14 @@ export class MobileExplorerView extends ItemView {
 		newList.setCssStyles({ transform: "translateX(0)", opacity: "1" });
 
 		const cleanup = () => {
-			oldList.remove();
+			// A drag still running keeps the old list in the DOM, hidden, so the
+			// row it started on still receives its touch end (1.0.81, #16).
+			if (this.draggedPaths.length > 0) {
+				oldList.addClass("is-parked");
+				this.parkedLists.push(oldList);
+			} else {
+				oldList.remove();
+			}
 			this.isAnimating = false;
 		};
 
@@ -2186,11 +2242,16 @@ export class MobileExplorerView extends ItemView {
 		folder: TFolder,
 		restorePath?: string
 	) {
+		const track = target === this.listEl;
+		// A live list rebuild removes the row a drag started on. Only a spring
+		// navigation may carry the drag across it (1.0.81, #16).
+		if (track && shouldEndDragOnRender(this.draggedPaths.length > 0, this.dragCarryOver)) {
+			this.endTouchDrag(false);
+		}
 		target.empty();
 		// Track item elements only for the live list so selection/drag classes
 		// can be updated without a full re-render. Transient lists (swipe,
 		// animation) are excluded.
-		const track = target === this.listEl;
 		if (track) this.itemEls.clear();
 		if (track) this.resetPreviewObserver();
 		const children = this.getSortedChildren(folder);
@@ -3405,11 +3466,12 @@ export class MobileExplorerView extends ItemView {
 		}
 		this.draggedPaths = [];
 		this.clearSpringTimer();
-		this.activeDropEl?.removeClass("is-drop-target");
+		this.clearDropHighlights();
 		this.activeDropEl = null;
 		this.springSpent = false;
 		this.lastDragPoint = null;
 		this.removeEdgeStrip();
+		this.releaseParkedLists();
 		// Drop or cancel: the selection bar goes back to Done and the count.
 		if (this.selectionMode) this.renderHeader();
 	}
@@ -3617,6 +3679,8 @@ export class MobileExplorerView extends ItemView {
 
 	private endTouchDrag(drop: boolean) {
 		const zone = this.activeDropEl;
+		// Read the zone before endDrag clears it. A second end event finds no
+		// zone and no drag, so it does nothing.
 		if (drop && zone?.isConnected) this.dropZones.get(zone)?.onDrop?.();
 		this.clearTouchScroll();
 		this.touchGhostEl?.remove();
@@ -3702,7 +3766,12 @@ export class MobileExplorerView extends ItemView {
 			this.springTimer = window.setTimeout(() => {
 				this.springTimer = null;
 				if (once) this.springSpent = true;
-				opts.springNavigate!();
+				this.dragCarryOver = true;
+				try {
+					opts.springNavigate!();
+				} finally {
+					this.dragCarryOver = false;
+				}
 				// The header was rebuilt under the finger: move the highlight
 				// to its new block so the drag keeps going from there.
 				if (once && this.lastDragPoint) {
@@ -3767,7 +3836,6 @@ export class MobileExplorerView extends ItemView {
 		if (!this.dragBackTarget()) return;
 		const strip = this.wrapperEl.createDiv("mobile-explorer-edge-strip");
 		strip.setAttr("data-drag-zone", "edge");
-		strip.setCssStyles({ width: `${EDGE_STRIP_PX}px` });
 		if (this.isRtl()) strip.addClass("is-rtl");
 		this.setupDropZone(strip, this.backDropOptions());
 		this.edgeStripEl = strip;

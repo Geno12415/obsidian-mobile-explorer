@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
 	EDGE_STRIP_PX,
+	HIT_SLOP_PX,
+	dragEndKindFor,
 	dragZoneAction,
 	edgeStripRect,
 	inflateRect,
 	pointInRect,
+	shouldEndDragOnRender,
 	zoneAt,
 	type ZoneHit,
 } from "../src/dragZones";
@@ -115,5 +118,36 @@ describe("drop action mapping", () => {
 	});
 	it("maps none to nothing", () => {
 		expect(dragZoneAction("none")).toBe("none");
+	});
+});
+
+describe("drag end and re-render rules (1.0.81, #16)", () => {
+	it("drops on lift and cancels on every cancel-like event", () => {
+		expect(dragEndKindFor("touchend")).toBe("drop");
+		expect(dragEndKindFor("pointerup")).toBe("drop");
+		expect(dragEndKindFor("touchcancel")).toBe("cancel");
+		expect(dragEndKindFor("pointercancel")).toBe("cancel");
+		expect(dragEndKindFor("dragend")).toBe("cancel");
+		expect(dragEndKindFor("visibilitychange")).toBe("cancel");
+	});
+
+	it("ignores events that are not part of a drag", () => {
+		expect(dragEndKindFor("click")).toBeNull();
+		expect(dragEndKindFor("touchmove")).toBeNull();
+	});
+
+	it("ends an active drag on a live re-render, except a spring navigation", () => {
+		expect(shouldEndDragOnRender(true, false)).toBe(true);
+		expect(shouldEndDragOnRender(true, true)).toBe(false);
+		expect(shouldEndDragOnRender(false, false)).toBe(false);
+	});
+
+	it("gives the header buttons a fingertip-sized hit area", () => {
+		expect(HIT_SLOP_PX).toBeGreaterThanOrEqual(8);
+		expect(HIT_SLOP_PX).toBeLessThanOrEqual(12);
+		const button = { left: 300, top: 10, right: 340, bottom: 50 };
+		const hits: ZoneHit[] = [{ zone: "trash", rect: inflateRect(button, HIT_SLOP_PX) }];
+		expect(zoneAt(300 - HIT_SLOP_PX, 30, hits)).toBe("trash");
+		expect(zoneAt(300 - HIT_SLOP_PX - 1, 30, hits)).toBe("none");
 	});
 });
