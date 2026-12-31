@@ -1113,3 +1113,49 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 .mobile-explorer-sort-check {
 	color: var(--interactive-accent);
 }
+
+/* 1.0.80 (#16): the selection bar stays during a drag. Its left block is
+   Done + count, or the back block while items are dragged; the action
+   buttons on the right are drop targets for pin, move and trash. */
+.mobile-explorer-selection-start {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.mobile-explorer-selection-start.mobile-explorer-back {
+	flex: 1 1 auto;
+}
+.mobile-explorer-back-label.is-shown {
+	display: inline-block;
+}
+.mobile-explorer-action-btn.is-drop-target {
+	background: var(--background-modifier-hover);
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+	border-radius: 50%;
+}
+
+/* Left-edge go-up strip, shown only during a drag (#16, 1.0.80). */
+.mobile-explorer-edge-strip {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 5;
+	background: var(--background-secondary);
+	opacity: 0.6;
+	pointer-events: auto;
+}
+.mobile-explorer-edge-strip.is-rtl {
+	left: auto;
+	right: 0;
+}
+.mobile-explorer-edge-strip.is-drop-target {
+	opacity: 1;
+	background: var(--background-modifier-hover);
+	box-shadow: inset 2px 0 0 var(--interactive-accent);
+}
+.mobile-explorer-edge-strip.is-rtl.is-drop-target {
+	box-shadow: inset -2px 0 0 var(--interactive-accent);
+}

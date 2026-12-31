@@ -62,17 +62,11 @@ describe("all rows selected (#6)", () => {
 	});
 });
 
-describe("selection bar during a drag (#16)", () => {
-	it("shows the selection bar when not in selection mode", () => {
-		expect(showSelectionBar(false, 0, true)).toBe(false);
+describe("selection bar during a drag (#16, 1.0.80)", () => {
+	it("is not shown outside selection mode", () => {
+		expect(showSelectionBar(false)).toBe(false);
 	});
-	it("shows the selection bar in selection mode with no drag", () => {
-		expect(showSelectionBar(true, 0, true)).toBe(true);
-	});
-	it("hides it while dragging when a back target exists", () => {
-		expect(showSelectionBar(true, 4, true)).toBe(false);
-	});
-	it("keeps it while dragging when there is no back target (vault root)", () => {
-		expect(showSelectionBar(true, 4, false)).toBe(true);
+	it("is shown in selection mode", () => {
+		expect(showSelectionBar(true)).toBe(true);
 	});
 });

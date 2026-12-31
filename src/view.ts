@@ -60,6 +60,17 @@ import {
 	type NotePreview,
 } from "./previewCache";
 import { allRowsSelected, selectionPinPlan, showSelectionBar } from "./selection";
+import { ConfirmTrashModal } from "./confirmTrash";
+import {
+	EDGE_STRIP_PX,
+	HIT_SLOP_PX,
+	dragZoneAction,
+	edgeStripRect,
+	inflateRect,
+	zoneAt,
+	type DragZone,
+	type ZoneHit,
+} from "./dragZones";
 
 /** Pick a destination folder by name, like the core "Move file to..." dialog. */
 class FolderSuggestModal extends FuzzySuggestModal<TFolder> {
@@ -172,6 +183,8 @@ export class MobileExplorerView extends ItemView {
 	// after the header is rebuilt by a spring-navigate.
 	private lastDragPoint: { x: number; y: number } | null = null;
 	private dropZones = new WeakMap<HTMLElement, DropZoneOptions>();
+	// Left-edge go-up strip, present only while items are dragged (#16, 1.0.80).
+	private edgeStripEl: HTMLElement | null = null;
 	private touchGhostEl: HTMLElement | null = null;
 	// Ghost size measured once at drag start, while the box sits at its
 	// final width. Re-reading offsetWidth on every touchmove is unsafe:
@@ -1622,15 +1635,8 @@ export class MobileExplorerView extends ItemView {
 		const backTarget = this.showingRecents
 			? this.currentFolder
 			: this.parentForNav();
-		// While a drag runs in selection mode the normal header shows, so the
-		// back block can take the drop (#16); the selection bar returns after.
-		if (
-			showSelectionBar(
-				this.selectionMode,
-				this.draggedPaths.length,
-				backTarget !== null
-			)
-		) {
+		// Selection mode keeps its bar, drags included (#16, 1.0.80).
+		if (showSelectionBar(this.selectionMode)) {
 			this.renderSelectionBar();
 			return;
 		}
@@ -1679,18 +1685,8 @@ export class MobileExplorerView extends ItemView {
 			const backLabel = back.createSpan("mobile-explorer-back-label");
 			backLabel.textContent = `→ ${this.locationName(backTarget)}`;
 			back.addEventListener("click", () => this.navigateToParent());
-			const target = backTarget;
-			this.setupDropZone(back, {
-				canDrop: () => canMoveInto(this.dragSources(), this.folderKey(target)),
-				onDrop: () =>
-					void this.moveItemsToFolder(this.draggedPaths, target).then(() => {
-						// A drop from selection mode ends the selection (as Move does).
-						if (this.selectionMode) this.exitSelectionMode();
-					}),
-				springNavigate: () => this.navigateToParent(),
-				springDelay: 450,
-				springOnce: true,
-			});
+			back.setAttr("data-drag-zone", "back");
+			this.setupDropZone(back, this.backDropOptions());
 		}
 
 		const shortcuts = titleRow.createDiv("mobile-explorer-shortcuts");
@@ -1780,21 +1776,42 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	private renderSelectionBar() {
-		const count = this.selectedPaths.size;
+		// While items are dragged (#16, 1.0.80) the bar stays. Its left block
+		// becomes the back block when there is a parent to go up to, and the
+		// action buttons on the right are drop targets for pin, move and
+		// trash. The actions work on the dragged set during a drag.
+		const dragging = this.draggedPaths.length > 0;
+		const backTarget = dragging ? this.dragBackTarget() : null;
+		const items = dragging ? this.draggedItems() : this.getSelectedItems();
 		const titleRow = this.headerEl.createDiv("mobile-explorer-title-row");
-		const done = titleRow.createDiv({
-			cls: "mobile-explorer-selection-done",
-			text: "Done",
-		});
-		done.addEventListener("click", () => this.exitSelectionMode());
-		titleRow.createDiv({
-			cls: "mobile-explorer-title",
-			text: `${count} selected`,
-		});
+		const start = titleRow.createDiv("mobile-explorer-selection-start");
+		if (backTarget) {
+			start.addClass("mobile-explorer-back");
+			start.setAttr("data-drag-zone", "back");
+			start.setAttr("aria-label", `Back to ${this.locationName(backTarget)}`);
+			const backIcon = start.createDiv("mobile-explorer-back-icon");
+			setIcon(backIcon, "chevron-left");
+			start.createSpan({
+				cls: "mobile-explorer-back-label is-shown",
+				text: this.locationName(backTarget),
+			});
+			this.setupDropZone(start, this.backDropOptions());
+		} else {
+			const done = start.createDiv({
+				cls: "mobile-explorer-selection-done",
+				text: "Done",
+			});
+			done.addEventListener("click", () => this.exitSelectionMode());
+			start.createDiv({
+				cls: "mobile-explorer-title",
+				text: `${dragging ? items.length : this.selectedPaths.size} selected`,
+			});
+		}
 		const actions = titleRow.createDiv("mobile-explorer-actions");
 		// Select all / Deselect all (#6), like FTA's selection header. Acts
 		// on the rows currently in the list; Recents rows are not tracked in
-		// itemEls, so the button only appears in the folder view.
+		// itemEls, so the button only appears in the folder view. Not a drop
+		// target (#16).
 		const renderedPaths = [...this.itemEls.keys()];
 		if (renderedPaths.length > 0) {
 			const allSelected = allRowsSelected(renderedPaths, this.selectedPaths);
@@ -1824,12 +1841,13 @@ export class MobileExplorerView extends ItemView {
 			if (this.selectedPaths.size === 0) return;
 			this.promptMove(this.getSelectedItems());
 		});
+		this.markDragZone(moveBtn, "move");
 		// Pin / Unpin the selected files (#6). Folders are not pinnable; the
 		// plan flips to Unpin when every selected file is already pinned
 		// (FTA allFilesPinned/togglePinFiles). Exits selection afterwards,
 		// like Move and Delete.
 		const plan = selectionPinPlan(
-			this.getSelectedItems().map((f) => ({
+			items.map((f) => ({
 				path: f.path,
 				isFile: f instanceof TFile,
 			})),
@@ -1844,31 +1862,91 @@ export class MobileExplorerView extends ItemView {
 				});
 			}
 			pinBtn.addEventListener("click", () => {
-				const { action, paths } = plan;
-				void (async () => {
-					await this.plugin.setPinnedMany(paths, action === "pin");
-					const noun = paths.length === 1 ? "note" : "notes";
-					new Notice(
-						action === "pin"
-							? `Pinned ${paths.length} ${noun}`
-							: `Unpinned ${paths.length} ${noun}`
-					);
-					this.exitSelectionMode();
-				})();
+				void this.pinItems(this.getSelectedItems());
 			});
+			this.markDragZone(pinBtn, "pin");
 		}
 		const deleteBtn = actions.createDiv("mobile-explorer-action-btn");
 		setIcon(deleteBtn, "trash-2");
 		deleteBtn.addEventListener("click", () => {
 			if (this.selectedPaths.size === 0) return;
-			const items = this.getSelectedItems();
-			void (async () => {
-				for (const f of items) await this.app.fileManager.trashFile(f);
-				this.exitSelectionMode();
-			})();
+			void this.trashItems(this.getSelectedItems());
 		});
+		this.markDragZone(deleteBtn, "trash");
 		const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
 		subtitle.textContent = "Tap items to select them";
+	}
+
+	/** Pin or unpin the files among `items`, then leave selection mode. */
+	private async pinItems(items: TAbstractFile[]) {
+		const plan = selectionPinPlan(
+			items.map((f) => ({ path: f.path, isFile: f instanceof TFile })),
+			this.plugin.pinnedSet()
+		);
+		if (plan.action === "none") return;
+		await this.plugin.setPinnedMany(plan.paths, plan.action === "pin");
+		const noun = plan.paths.length === 1 ? "note" : "notes";
+		new Notice(
+			plan.action === "pin"
+				? `Pinned ${plan.paths.length} ${noun}`
+				: `Unpinned ${plan.paths.length} ${noun}`
+		);
+		this.exitSelectionMode();
+	}
+
+	/** Move `items` to the trash, then leave selection mode. */
+	private async trashItems(items: TAbstractFile[]) {
+		for (const f of items) await this.app.fileManager.trashFile(f);
+		this.exitSelectionMode();
+	}
+
+	/** Makes a selection-bar button a drop target for the dragged items (#16). */
+	private markDragZone(el: HTMLElement, zone: DragZone) {
+		el.setAttr("data-drag-zone", zone);
+		this.setupDropZone(el, {
+			canDrop: () => this.draggedPaths.length > 0,
+			onDrop: () => this.onZoneDrop(zone),
+		});
+	}
+
+	/**
+	 * Runs the action for a drop on a zone (#16, 1.0.80). The dragged set is
+	 * captured now. Pin, move and trash open after the touch that ended the
+	 * drag has finished, so the release cannot reach what opens under it.
+	 * Trash asks first.
+	 */
+	private onZoneDrop(zone: DragZone) {
+		const action = dragZoneAction(zone);
+		const paths = [...this.draggedPaths];
+		const items = this.itemsFor(paths);
+		if (items.length === 0) return;
+		const target = action === "up" ? this.dragBackTarget() : null;
+		if (action === "up" && !target) return;
+		window.setTimeout(() => {
+			switch (action) {
+				case "pin":
+					void this.pinItems(items);
+					break;
+				case "move":
+					this.promptMove(items);
+					break;
+				case "trash":
+					new ConfirmTrashModal(this.app, items.length, () => {
+						void this.trashItems(items);
+					}).open();
+					break;
+				case "up":
+					if (target) {
+						void this.moveItemsToFolder(paths, target).then(() => {
+							// A drop from selection mode ends the selection (as Move does).
+							if (this.selectionMode) this.exitSelectionMode();
+						});
+					}
+					break;
+				default:
+					break;
+			}
+		}, 0);
 	}
 
 	/** Ask for a destination folder, then move `items` into it. */
@@ -3315,7 +3393,8 @@ export class MobileExplorerView extends ItemView {
 		}
 		this.draggedPaths = paths;
 		for (const p of paths) this.itemEls.get(p)?.addClass("is-dragging");
-		// Swap the selection bar for the normal header so the back block exists.
+		this.addEdgeStrip();
+		// Rebuild the selection bar so its back block and drop buttons show (#16).
 		if (this.selectionMode) this.renderHeader();
 		return paths;
 	}
@@ -3330,7 +3409,8 @@ export class MobileExplorerView extends ItemView {
 		this.activeDropEl = null;
 		this.springSpent = false;
 		this.lastDragPoint = null;
-		// Drop or cancel: bring the selection bar back.
+		this.removeEdgeStrip();
+		// Drop or cancel: the selection bar goes back to Done and the count.
 		if (this.selectionMode) this.renderHeader();
 	}
 
@@ -3556,6 +3636,10 @@ export class MobileExplorerView extends ItemView {
 
 	/** The innermost drop zone under a point that accepts the current drag. */
 	private findDropZoneAt(x: number, y: number): HTMLElement | null {
+		// Zones marked with data-drag-zone are hit by rectangle, with a little
+		// finger slop, and the left edge strip is the whole edge band (#16, 1.0.80).
+		const zoneEl = this.findMarkedZoneAt(x, y);
+		if (zoneEl) return zoneEl;
 		// Same document as the list (the sidebar WebView on Android).
 		let node: Element | null = this.viewDoc().elementFromPoint(x, y);
 		while (node) {
@@ -3566,6 +3650,28 @@ export class MobileExplorerView extends ItemView {
 			node = node.parentElement;
 		}
 		return null;
+	}
+
+	private findMarkedZoneAt(x: number, y: number): HTMLElement | null {
+		const hits: ZoneHit[] = [];
+		const byZone = new Map<DragZone, HTMLElement>();
+		const wrapperRect = this.wrapperEl.getBoundingClientRect();
+		const rtl = this.isRtl();
+		this.containerEl
+			.querySelectorAll<HTMLElement>("[data-drag-zone]")
+			.forEach((el) => {
+				const zone = el.getAttribute("data-drag-zone") as DragZone;
+				const opts = this.dropZones.get(el);
+				if (!opts || (opts.canDrop && !opts.canDrop())) return;
+				const rect =
+					zone === "edge"
+						? edgeStripRect(wrapperRect, EDGE_STRIP_PX, rtl)
+						: inflateRect(el.getBoundingClientRect(), HIT_SLOP_PX);
+				hits.push({ zone, rect });
+				byZone.set(zone, el);
+			});
+		const zone = zoneAt(x, y, hits);
+		return zone === "none" ? null : byZone.get(zone) ?? null;
 	}
 
 	/** Moves the highlight and spring timer to whatever is under the point. */
@@ -3604,6 +3710,72 @@ export class MobileExplorerView extends ItemView {
 				}
 			}, opts.springDelay ?? 700);
 		}
+	}
+
+	/** The folder a drag goes up to: Recents goes back to the folder it came from. */
+	private dragBackTarget(): TFolder | null {
+		return this.showingRecents ? this.currentFolder : this.parentForNav();
+	}
+
+	/**
+	 * Drop rules for the back block and the left edge strip (#16, 1.0.80).
+	 * The target is read live, so it stays right after a spring navigation.
+	 */
+	private backDropOptions(): DropZoneOptions {
+		return {
+			canDrop: () => {
+				const target = this.dragBackTarget();
+				return (
+					this.draggedPaths.length > 0 &&
+					!!target &&
+					canMoveInto(this.dragSources(), this.folderKey(target))
+				);
+			},
+			onDrop: () => this.onZoneDrop("back"),
+			springNavigate: () => this.navigateToParent(),
+			springDelay: 450,
+			springOnce: true,
+		};
+	}
+
+	/** The rows being dragged, as files and folders. */
+	private draggedItems(): TAbstractFile[] {
+		return this.itemsFor(this.draggedPaths);
+	}
+
+	private itemsFor(paths: readonly string[]): TAbstractFile[] {
+		const items: TAbstractFile[] = [];
+		for (const path of paths) {
+			const f = this.app.vault.getAbstractFileByPath(path);
+			if (f) items.push(f);
+		}
+		return items;
+	}
+
+	private isRtl(): boolean {
+		const win = this.wrapperEl.ownerDocument.defaultView ?? window;
+		return win.getComputedStyle(this.wrapperEl).direction === "rtl";
+	}
+
+	/**
+	 * Left-edge strip for a drag (#16, 1.0.80): a band on the view's own edge,
+	 * from the header down to the bottom of the view, that goes up a folder.
+	 * Mirrors to the right in RTL. Only made when there is a parent to go to.
+	 */
+	private addEdgeStrip() {
+		this.removeEdgeStrip();
+		if (!this.dragBackTarget()) return;
+		const strip = this.wrapperEl.createDiv("mobile-explorer-edge-strip");
+		strip.setAttr("data-drag-zone", "edge");
+		strip.setCssStyles({ width: `${EDGE_STRIP_PX}px` });
+		if (this.isRtl()) strip.addClass("is-rtl");
+		this.setupDropZone(strip, this.backDropOptions());
+		this.edgeStripEl = strip;
+	}
+
+	private removeEdgeStrip() {
+		this.edgeStripEl?.remove();
+		this.edgeStripEl = null;
 	}
 
 	private folderKey(folder: TFolder): string {
