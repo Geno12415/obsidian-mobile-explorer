@@ -3,6 +3,7 @@
 
 /** Keys that were removed or merged. Dropped from data.json on load. */
 export const REMOVED_SETTING_KEYS = [
+	"showThumbnails",
 	"showMediaThumbnails",
 	"showNotePreviewTextFiles",
 	"newNoteH1AndCreated",
@@ -25,6 +26,16 @@ export function resolveShowThumbnails(saved: Record<string, unknown>): boolean {
 }
 
 /**
+ * The thumbnail level (#26, #16). Kept if already saved as 1, 2 or 3. Otherwise
+ * it comes from the old master switch: on becomes level 2, off becomes level 3.
+ */
+export function resolveThumbnailLevel(saved: Record<string, unknown>): 1 | 2 | 3 {
+	const level = saved.thumbnailLevel;
+	if (level === 1 || level === 2 || level === 3) return level;
+	return resolveShowThumbnails(saved) ? 2 : 3;
+}
+
+/**
  * Merged "Titles for new notes" switch. Kept if saved. Otherwise it follows
  * the old rename toggle: on unless that toggle was explicitly saved false.
  * The old "Add title and created date" toggle (newNoteH1AndCreated) is not
@@ -36,16 +47,16 @@ export function resolveNewNoteTitles(saved: Record<string, unknown>): boolean {
 }
 
 /**
- * Turn a raw saved object into the current shape. Resolves the master
- * thumbnails switch and the merged title switch, then drops removed keys
- * so they are not written back.
+ * Turn a raw saved object into the current shape. Resolves the thumbnail level
+ * (from the old master switch when needed) and the merged title switch, then
+ * drops removed keys so they are not written back.
  */
 export function migrateSettings(
 	saved: Record<string, unknown> | null | undefined
 ): Record<string, unknown> {
 	const raw: Record<string, unknown> = saved ?? {};
 	const out: Record<string, unknown> = { ...raw };
-	out.showThumbnails = resolveShowThumbnails(raw);
+	out.thumbnailLevel = resolveThumbnailLevel(raw);
 	out.newNoteTitles = resolveNewNoteTitles(raw);
 	for (const key of REMOVED_SETTING_KEYS) delete out[key];
 	return out;

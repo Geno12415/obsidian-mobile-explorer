@@ -796,3 +796,115 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	border-radius: 6px;
 	background: var(--background-secondary);
 }
+
+/* --- List + image grid (#16) --- */
+.mobile-explorer-grid {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 6px;
+	padding: 6px 8px;
+}
+
+.mobile-explorer-grid-item {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	padding: 2px;
+	border: 2px solid transparent;
+	border-radius: 6px;
+	cursor: pointer;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.mobile-explorer-grid-item:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.mobile-explorer-grid-item.is-selected {
+	border-color: var(--interactive-accent);
+}
+
+.mobile-explorer-grid-item.is-dragging {
+	opacity: 0.4;
+}
+
+/* Square box: the height is known before the picture arrives, so rows do not jump. */
+.mobile-explorer-grid-thumb {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	aspect-ratio: 1 / 1;
+	overflow: hidden;
+	border-radius: 4px;
+	background-color: var(--background-secondary);
+}
+
+.mobile-explorer-grid-image {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.mobile-explorer-grid-icon {
+	display: flex;
+	color: var(--text-muted);
+}
+
+.mobile-explorer-grid-icon svg {
+	width: 32px;
+	height: 32px;
+}
+
+.mobile-explorer-grid-name {
+	margin-top: 2px;
+	overflow: hidden;
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	text-align: center;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.mobile-explorer-grid-check {
+	position: absolute;
+	top: 4px;
+	left: 4px;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.mobile-explorer-grid-check svg {
+	width: 14px;
+	height: 14px;
+}
+
+.mobile-explorer-grid-item.is-selected .mobile-explorer-grid-check {
+	display: flex;
+}
+
+.mobile-explorer-grid-item > .mobile-explorer-item-pin {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	display: flex;
+	padding: 2px;
+	border-radius: 50%;
+	background-color: var(--background-primary);
+	color: var(--interactive-accent);
+}
+
+.mobile-explorer-grid-item > .mobile-explorer-item-pin svg {
+	width: 14px;
+	height: 14px;
+}

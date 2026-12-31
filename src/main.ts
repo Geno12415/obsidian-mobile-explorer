@@ -27,6 +27,15 @@ import { printNote } from "./print";
 import { CUSTOM_ICON_SVG } from "./fileType";
 import { autoRenameTarget, isDefaultNoteName } from "./autoRename";
 import { migrateSettings } from "./settingsMigration";
+import {
+	DEFAULT_THUMBNAIL_LEVEL,
+	DEFAULT_VIEW_MODE,
+	normalizeThumbnailLevel,
+	normalizeViewMode,
+	thumbnailLevelForViewChange,
+	type ThumbnailLevel,
+	type ViewMode,
+} from "./viewMode";
 
 interface Shortcut {
 	folder: string;
@@ -71,10 +80,11 @@ interface MobileExplorerSettings {
 	previewPropertyKey: string;
 	// Lines of excerpt per note row, 1 to 3 (#1).
 	notePreviewLines: number;
-	// Master switch for every thumbnail: note images, image files, video
-	// first frames and PDF first pages (#26). On by default. Off means
-	// nothing thumbnail-related is loaded or drawn.
-	showThumbnails: boolean;
+	// Which thumbnails load (#26, #16): 1 = images and video, 2 = plus PDF,
+	// 3 = off. Used by the list rows and the image grid alike.
+	thumbnailLevel: ThumbnailLevel;
+	// List (default) or List + image grid (#16). One choice for all folders.
+	viewMode: ViewMode;
 	// Sub-settings of Show thumbnails for note images (#1). Only used while
 	// the master and Show note preview are on.
 	showNotePreviewThumbnails: boolean;
@@ -109,7 +119,8 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	showNotePreview: false,
 	previewPropertyKey: "",
 	notePreviewLines: 2,
-	showThumbnails: true,
+	thumbnailLevel: DEFAULT_THUMBNAIL_LEVEL,
+	viewMode: DEFAULT_VIEW_MODE,
 	showNotePreviewThumbnails: true,
 	notePreviewThumbnailMax: 4,
 	showNotePreviewTags: true,
@@ -469,7 +480,9 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.previewPropertyKey = "";
 		this.settings.notePreviewLines = clampPreviewLines(this.settings.notePreviewLines);
 		this.settings.notePreviewThumbnailMax = clampThumbnailMax(this.settings.notePreviewThumbnailMax);
-		for (const key of ["showThumbnails", "showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "newNoteTitles"] as const) {
+		this.settings.thumbnailLevel = normalizeThumbnailLevel(this.settings.thumbnailLevel);
+		this.settings.viewMode = normalizeViewMode(this.settings.viewMode);
+		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "newNoteTitles"] as const) {
 			if (typeof this.settings[key] !== "boolean") this.settings[key] = true;
 		}
 		if (typeof this.settings.showLastModified !== "boolean")
@@ -545,6 +558,23 @@ export default class MobileExplorerPlugin extends Plugin {
 			const file = this.app.workspace.getActiveFile();
 			if (file) for (const view of this.getViews()) view.autoRevealFile(file);
 		}
+	}
+
+	/**
+	 * Switches List / List + image grid (#16). Moving to the grid with level 3
+	 * (off) moves the level to 2, so the grid has pictures to show. Any other
+	 * level stays as it is.
+	 */
+	async setViewMode(mode: ViewMode) {
+		const next = normalizeViewMode(mode);
+		if (next === this.settings.viewMode) return;
+		this.settings.viewMode = next;
+		this.settings.thumbnailLevel = thumbnailLevelForViewChange(
+			next,
+			this.settings.thumbnailLevel
+		);
+		await this.saveData(this.settings);
+		for (const view of this.getViews()) view.onSettingsChanged();
 	}
 
 	async setPinnedAboveFolders(on: boolean) {
@@ -841,24 +871,28 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 			.setName("Thumbnails")
 			.setHeading();
 
-		// Only the master switch is always usable. The two sub-options below
-		// keep their saved values, but are greyed out while the master is off.
+		// Only the level is always usable. The sub-options below keep their
+		// saved values, but are greyed out while the level is Off.
 		const thumbSubSettings: Setting[] = [];
 
 		new Setting(containerEl)
-			.setName("Show thumbnails")
+			.setName("Thumbnail level")
 			.setDesc(
-				"Master switch for all thumbnails: images from notes, image files, " +
-					"the first frame of videos, and the first page of PDFs. When off, " +
-					"none of them load. Image files also need Show note preview."
+				"Which thumbnails load, in the list and in the image grid. " +
+					"Off in the grid shows the file type icon and name instead. " +
+					"Image rows in the list also need Show note preview."
 			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.showThumbnails)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption("1", "Images and video")
+					.addOption("2", "Images, video and PDF")
+					.addOption("3", "Off")
+					.setValue(String(this.plugin.settings.thumbnailLevel))
 					.onChange(async (value) => {
-						this.plugin.settings.showThumbnails = value;
+						const level = normalizeThumbnailLevel(Number(value));
+						this.plugin.settings.thumbnailLevel = level;
 						await this.plugin.saveSettings();
-						for (const sub of thumbSubSettings) sub.setDisabled(!value);
+						for (const sub of thumbSubSettings) sub.setDisabled(level === 3);
 					})
 			);
 
@@ -892,7 +926,7 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 		);
 
 		for (const sub of thumbSubSettings) {
-			sub.setDisabled(!this.plugin.settings.showThumbnails);
+			sub.setDisabled(this.plugin.settings.thumbnailLevel === 3);
 		}
 
 		new Setting(containerEl)

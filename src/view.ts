@@ -36,6 +36,12 @@ import {
 import { buildThumbGrid } from "./thumbGrid";
 import { allowImageFileThumb, allowMediaRowThumb, allowNoteImageThumbs } from "./thumbGate";
 import { loadMediaThumb, peekMediaThumb } from "./mediaThumbLoader";
+import {
+	gridCellShowsPicture,
+	normalizeViewMode,
+	splitForViewMode,
+	type ViewMode,
+} from "./viewMode";
 import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import {
 	invalidateNotePreview,
@@ -152,6 +158,10 @@ export class MobileExplorerView extends ItemView {
 	// Note previews load only for rows that scroll into view (#1).
 	private previewObserver: IntersectionObserver | null = null;
 	private previewWaiters = new Map<Element, () => void>();
+	// Grid pictures (#16) load only for cells on screen, like note previews.
+	private gridObserver: IntersectionObserver | null = null;
+	private gridWaiters = new Map<HTMLElement, () => void>();
+	private gridVisible = new Set<HTMLElement>();
 	private draggedPaths: string[] = [];
 	private springTimer: number | null = null;
 	private activeDropEl: HTMLElement | null = null;
@@ -1725,6 +1735,22 @@ export class MobileExplorerView extends ItemView {
 			);
 		});
 		menu.addSeparator();
+		// View (#16, #17): one choice for every folder.
+		const viewMode = normalizeViewMode(this.plugin.settings.viewMode);
+		menu.addItem((item) => item.setTitle("View").setIsLabel(true));
+		const views: Array<[ViewMode, string]> = [
+			["list", "List"],
+			["grid", "List + image grid"],
+		];
+		for (const [mode, label] of views) {
+			menu.addItem((item) =>
+				item
+					.setTitle(label)
+					.setChecked(viewMode === mode)
+					.onClick(() => void this.plugin.setViewMode(mode))
+			);
+		}
+		menu.addSeparator();
 		menu.addItem((item) =>
 			item
 				.setTitle("Pinned notes above folders")
@@ -2109,7 +2135,15 @@ export class MobileExplorerView extends ItemView {
 		}
 
 		const folders = children.filter((c): c is TFolder => c instanceof TFolder);
-		const files = children.filter((c): c is TFile => c instanceof TFile);
+		const allFiles = children.filter((c): c is TFile => c instanceof TFile);
+		// In "List + image grid" (#16) image and video files leave the rows and
+		// go to the grid at the end. Their order is the sort order already.
+		const mode = normalizeViewMode(this.plugin.settings.viewMode);
+		const { rows: files, grid: gridFiles } = splitForViewMode(
+			allFiles,
+			mode,
+			(file) => file.extension
+		);
 		// Pinned notes go in their own section above the folders when the
 		// "Pinned notes above folders" option is on (#14).
 		const { pinnedNotes, otherNotes } = splitPinnedNotes(
@@ -2140,7 +2174,7 @@ export class MobileExplorerView extends ItemView {
 
 		if (folders.length > 0) {
 			const section = target.createDiv("mobile-explorer-section");
-			if (files.length > 0) {
+			if (allFiles.length > 0) {
 				section.createDiv({
 					cls: "mobile-explorer-section-label",
 					text: "Folders",
@@ -2170,7 +2204,149 @@ export class MobileExplorerView extends ItemView {
 			}
 		}
 
+		if (gridFiles.length > 0) {
+			const grid = target.createDiv("mobile-explorer-section mobile-explorer-grid");
+			for (const file of gridFiles) {
+				const el = this.renderGridItem(grid, file);
+				if (track) this.itemEls.set(file.path, el);
+				if (restorePath && file.path === restorePath) restoreEl = el;
+			}
+		}
+
 		if (restoreEl) this.highlightItem(restoreEl);
+	}
+
+	// --- List + image grid (#16) ---
+
+	/**
+	 * One grid cell: a square picture (or the file-type icon while it loads,
+	 * or at level 3), the name under it, a pin corner and a selection tick. It
+	 * takes the same taps, long-press, selection and drag as a row.
+	 */
+	private renderGridItem(container: HTMLElement, file: TFile): HTMLElement {
+		const item = container.createDiv({ cls: "mobile-explorer-grid-item is-file" });
+		const thumb = item.createDiv("mobile-explorer-grid-thumb");
+		// The type icon holds the square until a picture is ready, and stays
+		// on level 3 or when a picture fails.
+		this.showGridIcon(thumb, file);
+		if (gridCellShowsPicture(this.plugin.settings.thumbnailLevel, file.extension)) {
+			this.showGridThumb(item, thumb, file);
+		}
+		item.createDiv({ cls: "mobile-explorer-grid-name", text: file.basename });
+		setIcon(item.createDiv("mobile-explorer-grid-check"), "check");
+		this.renderPinMarker(item, file);
+		if (this.selectedPaths.has(file.path)) item.addClass("is-selected");
+		if (this.isDesktop) {
+			setTooltip(item, file.name, { placement: "top" });
+		}
+		this.setupDragSource(item, file);
+		this.bindFileClick(item, file);
+		this.addContextMenu(item, file, true);
+		return item;
+	}
+
+	private showGridIcon(thumb: HTMLElement, file: TFile) {
+		thumb.empty();
+		const icon = thumb.createDiv("mobile-explorer-grid-icon");
+		setIcon(icon, fileTypeIcon(file.extension));
+	}
+
+	/**
+	 * Fill a grid cell with its picture. A cached picture applies at once.
+	 * Otherwise the picture is made only while the cell is on screen (with a
+	 * margin). Work for a cell that scrolls away before it starts is skipped,
+	 * and it is asked for again when the cell comes back. Only that cell's
+	 * picture changes, so the list is not rebuilt.
+	 */
+	private showGridThumb(item: HTMLElement, thumb: HTMLElement, file: TFile) {
+		const apply = (url: string) => {
+			this.endGridWait(item);
+			if (!url || !item.isConnected) return;
+			thumb.empty();
+			const img = thumb.createEl("img", { cls: "mobile-explorer-grid-image" });
+			img.src = url;
+			img.decoding = "async";
+			img.draggable = false;
+			img.alt = "";
+		};
+		const cached = peekMediaThumb(file);
+		if (cached !== null) {
+			apply(cached);
+			return;
+		}
+		const load = (): void => {
+			loadMediaThumb(file, this.app, () => item.isConnected && this.gridVisible.has(item))
+				.then((url) => {
+					if (url === null) {
+						// Scrolled away before it started: wait for the next time it is seen.
+						if (item.isConnected) this.gridWaiters.set(item, load);
+						return;
+					}
+					apply(url);
+				})
+				.catch((error: unknown) => {
+					this.endGridWait(item);
+					console.error("Mobile Explorer: grid thumbnail failed", error);
+				});
+		};
+		this.whenGridVisible(item, load);
+	}
+
+	/** Run `load` when the grid cell is on screen (with a margin). */
+	private whenGridVisible(item: HTMLElement, load: () => void) {
+		if (typeof IntersectionObserver === "undefined") {
+			this.gridVisible.add(item);
+			load();
+			return;
+		}
+		if (!this.gridObserver) {
+			this.gridObserver = new IntersectionObserver(
+				(entries) => {
+					for (const entry of entries) {
+						const el = entry.target as HTMLElement;
+						if (!entry.isIntersecting) {
+							this.gridVisible.delete(el);
+							continue;
+						}
+						this.gridVisible.add(el);
+						const waiting = this.gridWaiters.get(el);
+						if (waiting) {
+							this.gridWaiters.delete(el);
+							waiting();
+						}
+					}
+				},
+				{ rootMargin: "200px 0px" }
+			);
+		}
+		this.gridWaiters.set(item, load);
+		this.gridObserver.observe(item);
+	}
+
+	/** A cell has its picture (or failed): stop watching it. */
+	private endGridWait(item: HTMLElement) {
+		this.gridObserver?.unobserve(item);
+		this.gridWaiters.delete(item);
+		this.gridVisible.delete(item);
+	}
+
+	/** Tap, Ctrl/Cmd-click and selection-mode taps for a file (row or grid cell). */
+	private bindFileClick(item: HTMLElement, file: TFile) {
+		item.addEventListener("click", (e) => {
+			if (this.longPressTriggered) {
+				this.longPressTriggered = false;
+				return;
+			}
+			if (
+				this.selectionMode ||
+				(this.isDesktop && (e.metaKey || e.ctrlKey))
+			) {
+				this.toggleSelection(file);
+				return;
+			}
+			if (this.selectedPaths.size > 0) this.clearSelection();
+			this.openFile(file);
+		});
 	}
 
 	private renderFolderItem(container: HTMLElement, folder: TFolder): HTMLElement {
@@ -2323,22 +2499,7 @@ export class MobileExplorerView extends ItemView {
 		}
 		if (this.selectedPaths.has(file.path)) item.addClass("is-selected");
 		this.setupDragSource(item, file);
-
-		item.addEventListener("click", (e) => {
-			if (this.longPressTriggered) {
-				this.longPressTriggered = false;
-				return;
-			}
-			if (
-				this.selectionMode ||
-				(this.isDesktop && (e.metaKey || e.ctrlKey))
-			) {
-				this.toggleSelection(file);
-				return;
-			}
-			if (this.selectedPaths.size > 0) this.clearSelection();
-			this.openFile(file);
-		});
+		this.bindFileClick(item, file);
 
 		this.addContextMenu(item, file, true);
 		return item;
@@ -2421,7 +2582,10 @@ export class MobileExplorerView extends ItemView {
 			for (const tag of tagChips) {
 				foot.createSpan({ cls: "mobile-explorer-item-tag", text: tag });
 			}
-			if (allowNoteImageThumbs(settings) && preview.imagePaths.length > 0) {
+			// Notes show no side thumbnails in "List + image grid" (#16).
+			const sideThumbs =
+				normalizeViewMode(settings.viewMode) === "list" && allowNoteImageThumbs(settings);
+			if (sideThumbs && preview.imagePaths.length > 0) {
 				const images = preview.imagePaths
 					.map((path) => this.app.vault.getAbstractFileByPath(path))
 					.filter((image): image is TFile => image instanceof TFile);
@@ -2511,6 +2675,10 @@ export class MobileExplorerView extends ItemView {
 		this.previewObserver?.disconnect();
 		this.previewObserver = null;
 		this.previewWaiters.clear();
+		this.gridObserver?.disconnect();
+		this.gridObserver = null;
+		this.gridWaiters.clear();
+		this.gridVisible.clear();
 	}
 
 	/** Rebuild one row's preview after its note or metadata changed. */

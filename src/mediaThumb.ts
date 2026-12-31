@@ -1,10 +1,15 @@
-// Pure helpers for the row thumbnails of video and PDF files (#26).
+// Pure helpers for the thumbnails of video, PDF and image files (#26, #16).
 // No Obsidian imports here, so these run under plain vitest.
+
+import { isImageExtension } from "./preview";
 
 /** Longest side of a video or PDF row thumbnail, in pixels. */
 export const MEDIA_THUMB_EDGE = 96;
-/** How many media thumbnails are kept in memory before the oldest go. */
-export const MEDIA_THUMB_CACHE_LIMIT = 300;
+/**
+ * How many thumbnails are kept in memory before the oldest go. A grid folder
+ * can hold hundreds of images, so this is larger than a row list needs.
+ */
+export const MEDIA_THUMB_CACHE_LIMIT = 1000;
 /** How many thumbnails are made at the same time. */
 export const MEDIA_THUMB_CONCURRENCY = 2;
 /** A thumbnail that takes longer than this is given up. */
@@ -13,8 +18,10 @@ export const MEDIA_THUMB_TIMEOUT_MS = 8000;
 export const VIDEO_THUMB_MAX_BYTES = 300 * 1024 * 1024;
 /** PDFs bigger than this are not opened for a thumbnail. */
 export const PDF_THUMB_MAX_BYTES = 20 * 1024 * 1024;
+/** Images bigger than this get the file-type icon in the grid instead. */
+export const IMAGE_THUMB_MAX_BYTES = 40 * 1024 * 1024;
 
-export type MediaThumbKind = "video" | "pdf";
+export type MediaThumbKind = "video" | "pdf" | "image";
 
 const VIDEO_EXTENSIONS = new Set([
 	"mp4", "mov", "webm", "mkv", "m4v", "3gp", "ogv",
@@ -28,10 +35,24 @@ export function mediaThumbKind(extension: string): MediaThumbKind | null {
 	return null;
 }
 
+/**
+ * The kind of thumbnail a grid cell gets: images are drawn small as well as
+ * videos. Other files, PDFs included, have no grid picture here.
+ */
+export function gridThumbKind(extension: string): MediaThumbKind | null {
+	if (isImageExtension(extension)) return "image";
+	return mediaThumbKind(extension) === "video" ? "video" : null;
+}
+
 /** Whether a file of this kind and size is small enough to open. */
 export function canMakeMediaThumb(kind: MediaThumbKind, sizeBytes: number): boolean {
 	if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return false;
-	const cap = kind === "video" ? VIDEO_THUMB_MAX_BYTES : PDF_THUMB_MAX_BYTES;
+	const cap =
+		kind === "video"
+			? VIDEO_THUMB_MAX_BYTES
+			: kind === "pdf"
+				? PDF_THUMB_MAX_BYTES
+				: IMAGE_THUMB_MAX_BYTES;
 	return sizeBytes <= cap;
 }
 

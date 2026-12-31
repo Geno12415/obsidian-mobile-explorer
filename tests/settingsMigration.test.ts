@@ -4,6 +4,7 @@ import {
 	REMOVED_SETTING_KEYS,
 	resolveNewNoteTitles,
 	resolveShowThumbnails,
+	resolveThumbnailLevel,
 } from "../src/settingsMigration";
 
 describe("resolveShowThumbnails", () => {
@@ -57,8 +58,8 @@ describe("resolveNewNoteTitles", () => {
 
 describe("migrateSettings", () => {
 	it("handles null and undefined saved data", () => {
-		expect(migrateSettings(null)).toEqual({ showThumbnails: true, newNoteTitles: true });
-		expect(migrateSettings(undefined)).toEqual({ showThumbnails: true, newNoteTitles: true });
+		expect(migrateSettings(null)).toEqual({ thumbnailLevel: 2, newNoteTitles: true });
+		expect(migrateSettings(undefined)).toEqual({ thumbnailLevel: 2, newNoteTitles: true });
 	});
 
 	it("drops every removed key so it is not written back", () => {
@@ -81,7 +82,7 @@ describe("migrateSettings", () => {
 			showNotePreviewThumbnails: false,
 			autoRenameUntitled: false,
 		});
-		expect(out.showThumbnails).toBe(false);
+		expect(out.thumbnailLevel).toBe(3);
 		expect(out.newNoteTitles).toBe(false);
 	});
 
@@ -94,5 +95,43 @@ describe("migrateSettings", () => {
 		const saved = { autoRenameUntitled: false };
 		migrateSettings(saved);
 		expect(saved).toEqual({ autoRenameUntitled: false });
+	});
+});
+
+describe("resolveThumbnailLevel", () => {
+	it("is level 2 for a fresh install", () => {
+		expect(resolveThumbnailLevel({})).toBe(2);
+	});
+
+	it("maps an old saved on to level 2", () => {
+		expect(resolveThumbnailLevel({ showThumbnails: true })).toBe(2);
+	});
+
+	it("maps an old saved off to level 3", () => {
+		expect(resolveThumbnailLevel({ showThumbnails: false })).toBe(3);
+	});
+
+	it("maps an old thumbnail toggle saved as false to level 3", () => {
+		expect(resolveThumbnailLevel({ showNotePreviewThumbnails: false })).toBe(3);
+		expect(resolveThumbnailLevel({ showMediaThumbnails: false })).toBe(3);
+	});
+
+	it("keeps a saved level 1, 2 or 3", () => {
+		expect(resolveThumbnailLevel({ thumbnailLevel: 1, showThumbnails: false })).toBe(1);
+		expect(resolveThumbnailLevel({ thumbnailLevel: 2 })).toBe(2);
+		expect(resolveThumbnailLevel({ thumbnailLevel: 3, showThumbnails: true })).toBe(3);
+	});
+
+	it("ignores a saved level that is not 1, 2 or 3", () => {
+		expect(resolveThumbnailLevel({ thumbnailLevel: 4 })).toBe(2);
+		expect(resolveThumbnailLevel({ thumbnailLevel: "3", showThumbnails: false })).toBe(3);
+	});
+});
+
+describe("migrateSettings thumbnail level", () => {
+	it("drops the old master switch after converting it", () => {
+		const out = migrateSettings({ showThumbnails: false });
+		expect(out).not.toHaveProperty("showThumbnails");
+		expect(out.thumbnailLevel).toBe(3);
 	});
 });

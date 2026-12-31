@@ -7,25 +7,30 @@ import {
 } from "../src/thumbGate";
 
 const ON: ThumbnailGateSettings = {
-	showThumbnails: true,
+	thumbnailLevel: 2,
 	showNotePreview: true,
 	showNotePreviewThumbnails: true,
 };
 
+const OFF: ThumbnailGateSettings = { ...ON, thumbnailLevel: 3 };
+const LEVEL_1: ThumbnailGateSettings = { ...ON, thumbnailLevel: 1 };
+
 describe("allowNoteImageThumbs", () => {
-	it("needs all three switches on", () => {
+	it("needs level 1 or 2 and both note switches on", () => {
 		expect(allowNoteImageThumbs(ON)).toBe(true);
-		expect(allowNoteImageThumbs({ ...ON, showThumbnails: false })).toBe(false);
+		expect(allowNoteImageThumbs(LEVEL_1)).toBe(true);
+		expect(allowNoteImageThumbs(OFF)).toBe(false);
 		expect(allowNoteImageThumbs({ ...ON, showNotePreview: false })).toBe(false);
 		expect(allowNoteImageThumbs({ ...ON, showNotePreviewThumbnails: false })).toBe(false);
 	});
 });
 
 describe("allowImageFileThumb", () => {
-	it("follows the master and needs note preview, as before", () => {
+	it("follows the level and needs note preview, as before", () => {
 		expect(allowImageFileThumb(ON, "png")).toBe(true);
 		expect(allowImageFileThumb(ON, "JPG")).toBe(true);
-		expect(allowImageFileThumb({ ...ON, showThumbnails: false }, "png")).toBe(false);
+		expect(allowImageFileThumb(LEVEL_1, "png")).toBe(true);
+		expect(allowImageFileThumb(OFF, "png")).toBe(false);
 		expect(allowImageFileThumb({ ...ON, showNotePreview: false }, "png")).toBe(false);
 	});
 
@@ -37,17 +42,21 @@ describe("allowImageFileThumb", () => {
 });
 
 describe("allowMediaRowThumb", () => {
-	it("gives video and PDF rows a thumbnail from the master alone", () => {
+	it("gives video and PDF rows a thumbnail from the level alone", () => {
 		const noPreview = { ...ON, showNotePreview: false };
 		expect(allowMediaRowThumb(noPreview, "mp4")).toBe(true);
 		expect(allowMediaRowThumb(noPreview, "pdf")).toBe(true);
 		expect(allowMediaRowThumb(ON, "MOV")).toBe(true);
 	});
 
-	it("is off when the master is off", () => {
-		const off = { ...ON, showThumbnails: false };
-		expect(allowMediaRowThumb(off, "mp4")).toBe(false);
-		expect(allowMediaRowThumb(off, "pdf")).toBe(false);
+	it("gives PDF no thumbnail at level 1", () => {
+		expect(allowMediaRowThumb(LEVEL_1, "pdf")).toBe(false);
+		expect(allowMediaRowThumb(LEVEL_1, "mp4")).toBe(true);
+	});
+
+	it("is off at level 3", () => {
+		expect(allowMediaRowThumb(OFF, "mp4")).toBe(false);
+		expect(allowMediaRowThumb(OFF, "pdf")).toBe(false);
 	});
 
 	it("never applies to other files", () => {

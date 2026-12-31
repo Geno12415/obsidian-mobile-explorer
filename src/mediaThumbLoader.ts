@@ -1,6 +1,7 @@
 /**
- * Obsidian-facing thumbnails for video and PDF rows (#26). The first frame of
- * a video or the first page of a PDF is drawn to a small canvas. Results are
+ * Obsidian-facing thumbnails for video and PDF rows (#26) and for images and
+ * videos in the grid (#16). The first frame of a video, the first page of a
+ * PDF or a scaled-down image is drawn to a small canvas. Results are
  * cached per path and modification time; any failure gives "" so the row keeps
  * its file type icon. Pure rules live in mediaThumb.ts.
  */
@@ -14,6 +15,7 @@ import {
 	TaskLimiter,
 	canMakeMediaThumb,
 	fitThumbSize,
+	gridThumbKind,
 	mediaThumbKind,
 	videoSeekTime,
 	type MediaThumbKind,
@@ -46,7 +48,7 @@ export function loadMediaThumb(
 ): Promise<string | null> {
 	const cached = peekMediaThumb(file);
 	if (cached !== null) return Promise.resolve(cached);
-	const kind = mediaThumbKind(file.extension);
+	const kind = mediaThumbKind(file.extension) ?? gridThumbKind(file.extension);
 	if (!kind) return Promise.resolve("");
 	if (!canMakeMediaThumb(kind, file.stat.size)) {
 		cache.set(file.path, file.stat.mtime, "");
@@ -84,10 +86,13 @@ export function clearMediaThumbCache() {
 async function makeThumb(app: App, file: TFile, kind: MediaThumbKind): Promise<string> {
 	const url = app.vault.getResourcePath(file);
 	try {
-		return await withTimeout(
-			kind === "video" ? videoFrameThumb(url) : pdfPageThumb(url),
-			MEDIA_THUMB_TIMEOUT_MS,
-		);
+		const work =
+			kind === "video"
+				? videoFrameThumb(url)
+				: kind === "image"
+					? imageThumb(url)
+					: pdfPageThumb(url);
+		return await withTimeout(work, MEDIA_THUMB_TIMEOUT_MS);
 	} catch {
 		return "";
 	}
@@ -109,6 +114,25 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 			},
 		);
 	});
+}
+
+/** Draws an image small on white, to a JPEG data URL (grid pictures, #16). */
+async function imageThumb(url: string): Promise<string> {
+	const img = activeDocument.createElement("img");
+	img.decoding = "async";
+	img.src = url;
+	await img.decode();
+	const size = fitThumbSize(img.naturalWidth, img.naturalHeight, MEDIA_THUMB_EDGE);
+	if (size.width === 0) return "";
+	const canvas = activeDocument.createElement("canvas");
+	canvas.width = size.width;
+	canvas.height = size.height;
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return "";
+	ctx.fillStyle = "#ffffff";
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	ctx.drawImage(img, 0, 0, size.width, size.height);
+	return canvas.toDataURL("image/jpeg", 0.7);
 }
 
 /** Draws the first frame, half a second in, to a small JPEG data URL. */
