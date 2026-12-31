@@ -61,7 +61,7 @@ import {
 	peekNotePreview,
 	type NotePreview,
 } from "./previewCache";
-import { allRowsSelected, selectionPinPlan } from "./selection";
+import { allRowsSelected, selectionPinPlan, showSelectionBar } from "./selection";
 
 const SORT_OPTIONS: { order: SortOrder; label: string }[] = [
 	{ order: "alphabetical", label: "File name (A to Z)" },
@@ -1628,14 +1628,22 @@ export class MobileExplorerView extends ItemView {
 
 	private renderHeader() {
 		this.headerEl.empty();
-		if (this.selectionMode) {
-			this.renderSelectionBar();
-			return;
-		}
 		// Leaving Recents returns to the folder it was opened from.
 		const backTarget = this.showingRecents
 			? this.currentFolder
 			: this.parentForNav();
+		// While a drag runs in selection mode the normal header shows, so the
+		// back block can take the drop (#16); the selection bar returns after.
+		if (
+			showSelectionBar(
+				this.selectionMode,
+				this.draggedPaths.length,
+				backTarget !== null
+			)
+		) {
+			this.renderSelectionBar();
+			return;
+		}
 
 		const titleRow = this.headerEl.createDiv("mobile-explorer-title-row");
 		// The back control and the folder title are one tappable block
@@ -1684,7 +1692,11 @@ export class MobileExplorerView extends ItemView {
 			const target = backTarget;
 			this.setupDropZone(back, {
 				canDrop: () => canMoveInto(this.dragSources(), this.folderKey(target)),
-				onDrop: () => void this.moveItemsToFolder(this.draggedPaths, target),
+				onDrop: () =>
+					void this.moveItemsToFolder(this.draggedPaths, target).then(() => {
+						// A drop from selection mode ends the selection (as Move does).
+						if (this.selectionMode) this.exitSelectionMode();
+					}),
 				springNavigate: () => this.navigateToParent(),
 				springDelay: 450,
 				springOnce: true,
@@ -3352,6 +3364,8 @@ export class MobileExplorerView extends ItemView {
 		}
 		this.draggedPaths = paths;
 		for (const p of paths) this.itemEls.get(p)?.addClass("is-dragging");
+		// Swap the selection bar for the normal header so the back block exists.
+		if (this.selectionMode) this.renderHeader();
 		return paths;
 	}
 
@@ -3365,6 +3379,8 @@ export class MobileExplorerView extends ItemView {
 		this.activeDropEl = null;
 		this.springSpent = false;
 		this.lastDragPoint = null;
+		// Drop or cancel: bring the selection bar back.
+		if (this.selectionMode) this.renderHeader();
 	}
 
 	/**

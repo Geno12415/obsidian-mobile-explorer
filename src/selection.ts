@@ -41,3 +41,16 @@ export function allRowsSelected(
 		renderedPaths.every((p) => selected.has(p))
 	);
 }
+
+/**
+ * Whether the selection bar (Done / N selected) replaces the normal header.
+ * While items are dragged in selection mode the normal header shows instead,
+ * so its back block can take the drop (#16) — only when there is a back target.
+ */
+export function showSelectionBar(
+	selectionMode: boolean,
+	draggingCount: number,
+	hasBackTarget: boolean
+): boolean {
+	return selectionMode && !(draggingCount > 0 && hasBackTarget);
+}
