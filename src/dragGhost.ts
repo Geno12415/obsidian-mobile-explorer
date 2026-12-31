@@ -1,0 +1,113 @@
+// Pure rules for the drag ghost of List + image grid cells (#16).
+// No Obsidian imports here, so these run under plain vitest.
+//
+// Dragging one grid cell shows its picture as a square tile. Dragging a
+// selection from the grid shows a stack of the first three tiles with a
+// count badge. Rows keep the text ghost (see beginTouchDrag in view.ts).
+
+/** Edge of one tile, in CSS px. Fixed, so it does not depend on columns. */
+export const GHOST_TILE_PX = 70;
+
+/** How many tiles a stack shows at most. */
+export const GHOST_STACK_MAX = 3;
+
+/** Room around the stack so the tilted tiles are not cut off, CSS px. */
+export const GHOST_STACK_MARGIN_PX = 12;
+
+/** Edge of the stack box: one tile plus the margin on both sides. */
+export const GHOST_STACK_BOX_PX = GHOST_TILE_PX + 2 * GHOST_STACK_MARGIN_PX;
+
+/** The badge shows "99+" above this count. */
+export const GHOST_BADGE_MAX = 99;
+
+export interface GhostPose {
+	/** Offset from the centre of the stack, CSS px. */
+	dxPx: number;
+	dyPx: number;
+	/** Tilt in degrees. */
+	deg: number;
+}
+
+/**
+ * Pose of the stack tiles, front tile first. The front tile sits square;
+ * the two behind it peek out below and to each side, tilted a little.
+ */
+export const GHOST_STACK_POSES: readonly GhostPose[] = [
+	{ dxPx: 0, dyPx: 0, deg: 0 },
+	{ dxPx: 7, dyPx: 5, deg: 7 },
+	{ dxPx: -7, dyPx: 5, deg: -6 },
+];
+
+export interface GhostTile {
+	path: string;
+	pose: GhostPose;
+	/** Stacking order: larger paints on top. */
+	depth: number;
+}
+
+export interface GhostPlan {
+	/** How many items are dragged. */
+	count: number;
+	/** Badge text, or "" when there is no badge (one item). */
+	badge: string;
+	tiles: GhostTile[];
+	/** Edge of the whole ghost box, CSS px. */
+	boxPx: number;
+	/** Inset of the tiles inside the box, CSS px. */
+	insetPx: number;
+}
+
+/**
+ * Badge text for a count. One item has no badge; more than 99 reads "99+".
+ */
+export function ghostBadgeText(count: number): string {
+	if (!Number.isFinite(count) || count < 2) return "";
+	return count > GHOST_BADGE_MAX ? `${GHOST_BADGE_MAX}+` : String(Math.floor(count));
+}
+
+/**
+ * Which paths the ghost shows, in drag order. One item gives one tile.
+ * Several give a stack of the first three; the rest only count in the badge.
+ */
+export function ghostPlan(paths: readonly string[]): GhostPlan {
+	const count = paths.length;
+	if (count === 0) {
+		return { count, badge: "", tiles: [], boxPx: GHOST_TILE_PX, insetPx: 0 };
+	}
+	if (count === 1) {
+		return {
+			count,
+			badge: "",
+			tiles: [{ path: paths[0], pose: stackPose(0), depth: 1 }],
+			boxPx: GHOST_TILE_PX,
+			insetPx: 0,
+		};
+	}
+	const shown = paths.slice(0, GHOST_STACK_MAX);
+	const tiles = shown.map((path, i) => ({
+		path,
+		pose: stackPose(i),
+		depth: shown.length - i,
+	}));
+	return {
+		count,
+		badge: ghostBadgeText(count),
+		tiles,
+		boxPx: GHOST_STACK_BOX_PX,
+		insetPx: GHOST_STACK_MARGIN_PX,
+	};
+}
+
+/**
+ * Whether a tile shows a picture. A cached picture is a non-empty data URL.
+ * null (not cached yet) and "" (the picture failed) both fall back to the
+ * file-type icon, so a drag never waits for decoding.
+ */
+export function ghostTileShowsPicture(cached: string | null | undefined): boolean {
+	return typeof cached === "string" && cached.length > 0;
+}
+
+function stackPose(index: number): GhostPose {
+	const pose = GHOST_STACK_POSES[index] ?? GHOST_STACK_POSES[0];
+	return { ...pose };
+}

@@ -51,6 +51,11 @@ import {
 } from "./viewMode";
 import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import {
+	GHOST_TILE_PX,
+	ghostPlan,
+	ghostTileShowsPicture,
+} from "./dragGhost";
+import {
 	invalidateNotePreview,
 	loadNotePreview,
 	peekNotePreview,
@@ -185,6 +190,9 @@ export class MobileExplorerView extends ItemView {
 	// the clamp then pins the box against the wrong edge.
 	private touchGhostWidth = 0;
 	private touchGhostHeight = 0;
+	// Picture edge of the grid being shown, so a grid drag ghost can reuse
+	// the pictures already cached at that size (#16).
+	private gridEdge = 0;
 	private touchScrollTimer: number | null = null;
 	private touchScrollSpeed = 0;
 	private showingRecents = false;
@@ -2233,6 +2241,7 @@ export class MobileExplorerView extends ItemView {
 				columns,
 				activeWindow.devicePixelRatio
 			);
+			this.gridEdge = edge;
 			for (const file of gridFiles) {
 				const el = this.renderGridItem(grid, file, edge);
 				if (track) this.itemEls.set(file.path, el);
@@ -2268,7 +2277,7 @@ export class MobileExplorerView extends ItemView {
 		}
 		this.setupDragSource(item, file);
 		this.bindFileClick(item, file);
-		this.addContextMenu(item, file, true);
+		this.addContextMenu(item, file, true, true);
 		return item;
 	}
 
@@ -2731,7 +2740,7 @@ export class MobileExplorerView extends ItemView {
 	// after the finger is up: an Obsidian menu shown mid-gesture takes over
 	// the touch on Android (and the WebView's own long-press "contextmenu"
 	// cancels it), which used to leave the menu on screen and kill the drag.
-	private addContextMenu(el: HTMLElement, file: TAbstractFile, canDrag = false) {
+	private addContextMenu(el: HTMLElement, file: TAbstractFile, canDrag = false, fromGrid = false) {
 		const open = (x: number, y: number): Menu | null => {
 			// A long-press can also raise a native "contextmenu" event (Android);
 			// make sure only one menu opens per gesture.
@@ -2833,7 +2842,7 @@ export class MobileExplorerView extends ItemView {
 					if (!canDrag || !movedFar(touch)) return;
 					el.removeClass("is-lifted");
 					state = "dragging";
-					this.beginTouchDrag(file);
+					this.beginTouchDrag(file, fromGrid);
 				}
 				this.updateTouchDrag(touch.clientX, touch.clientY);
 			},
@@ -3358,8 +3367,87 @@ export class MobileExplorerView extends ItemView {
 		this.lastDragPoint = null;
 	}
 
-	private beginTouchDrag(file: TAbstractFile) {
+	/**
+	 * Drag ghost for a grid cell (#16): the cell's picture as a square tile.
+	 * A selection gives a stack of its first three tiles with a count badge.
+	 * Only pictures already in the cache are used, so the drag starts without
+	 * decoding anything; the rest show the file-type icon. Drop rules and
+	 * movement are shared with the row ghost in beginTouchDrag.
+	 */
+	private beginGridGhost(paths: string[]) {
+		const plan = ghostPlan(paths);
+		const ghost = this.viewDoc().body.createDiv({
+			cls: "mobile-explorer-drag-ghost is-picture",
+		});
+		ghost.setCssProps({
+			"--mx-ghost-box": `${plan.boxPx}px`,
+			"--mx-ghost-tile": `${GHOST_TILE_PX}px`,
+			"--mx-ghost-inset": `${plan.insetPx}px`,
+		});
+		for (const tile of plan.tiles) {
+			const el = ghost.createDiv({ cls: "mobile-explorer-drag-tile" });
+			el.setCssProps({
+				"--mx-ghost-dx": `${tile.pose.dxPx}px`,
+				"--mx-ghost-dy": `${tile.pose.dyPx}px`,
+				"--mx-ghost-rot": `${tile.pose.deg}deg`,
+				"--mx-ghost-depth": String(tile.depth),
+			});
+			const entry = this.app.vault.getAbstractFileByPath(tile.path);
+			const cached = entry instanceof TFile
+				? peekMediaThumb(entry, this.gridEdge || undefined)
+				: null;
+			if (cached !== null && ghostTileShowsPicture(cached)) {
+				const img = el.createEl("img", { cls: "mobile-explorer-drag-image" });
+				img.src = cached;
+				img.draggable = false;
+				img.alt = "";
+			} else {
+				const icon = el.createDiv("mobile-explorer-drag-icon");
+				setIcon(
+					icon,
+					entry instanceof TFolder
+						? "folder"
+						: entry instanceof TFile
+							? fileTypeIcon(entry.extension)
+							: "file-text"
+				);
+			}
+		}
+		if (plan.badge) {
+			ghost.createDiv({ cls: "mobile-explorer-drag-badge", text: plan.badge });
+		}
+		this.fixTouchGhost(ghost);
+		this.touchGhostEl = ghost;
+		// The box size is known from the plan, so nothing is measured here.
+		this.touchGhostWidth = plan.boxPx;
+		this.touchGhostHeight = plan.boxPx;
+	}
+
+	/**
+	 * Fix a touch ghost at the origin, body-level, above everything. It is
+	 * pinned first and measured after, so the browser cannot squeeze it
+	 * against whatever space is left at its static position.
+	 */
+	private fixTouchGhost(el: HTMLElement) {
+		el.setCssStyles({
+			// Inline too, in case styles.css is missing in this document.
+			position: "fixed",
+			pointerEvents: "none",
+			left: "0px",
+			top: "0px",
+			transform: "none",
+			zIndex: "2147483647",
+		});
+	}
+
+	private beginTouchDrag(file: TAbstractFile, fromGrid = false) {
 		const paths = this.beginDrag(file);
+		// A grid cell (#16) shows its picture, or a stack of pictures for a
+		// selection. Rows keep the text ghost below.
+		if (fromGrid) {
+			this.beginGridGhost(paths);
+			return;
+		}
 		const name = file instanceof TFile ? file.basename : file.name;
 		// Touch-drag ghost, adapted from the two proven patterns below
 		// (no code copied; the logic is the same shape):
@@ -3408,15 +3496,7 @@ export class MobileExplorerView extends ItemView {
 		// it is still unpositioned lets the browser squeeze it against
 		// whatever space is left at its static position, which is how
 		// "7 items" came out as "7 ite…" on the phone.
-		this.touchGhostEl.setCssStyles({
-			// Inline too, in case styles.css is missing in this document.
-			position: "fixed",
-			pointerEvents: "none",
-			left: "0px",
-			top: "0px",
-			transform: "none",
-			zIndex: "2147483647",
-		});
+		this.fixTouchGhost(this.touchGhostEl);
 		// Explicit width up front (SortableJS-style): measure the
 		// natural width once, then pin it. After this the box can
 		// never shrink mid-drag, so the clamp in updateTouchDrag

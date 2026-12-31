@@ -265,6 +265,71 @@ body.is-mobile .mobile-explorer-item {
 	text-overflow: clip;
 }
 
+/* Grid drag ghost (#16): a square picture tile for one grid cell, or a
+   stack of up to three with a count badge. The sizes and poses are set on
+   the element from dragGhost.ts. The box itself keeps the left/top
+   positioning of the ghost above; only the look is reset here. */
+.mobile-explorer-drag-ghost.is-picture {
+	width: var(--mx-ghost-box);
+	height: var(--mx-ghost-box);
+	max-width: none;
+	padding: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	overflow: visible;
+	white-space: normal;
+}
+
+.mobile-explorer-drag-tile {
+	position: absolute;
+	left: var(--mx-ghost-inset);
+	top: var(--mx-ghost-inset);
+	width: var(--mx-ghost-tile);
+	height: var(--mx-ghost-tile);
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	border-radius: 10px;
+	background: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+	transform: translate(var(--mx-ghost-dx), var(--mx-ghost-dy)) rotate(var(--mx-ghost-rot));
+	z-index: var(--mx-ghost-depth);
+}
+
+.mobile-explorer-drag-image {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.mobile-explorer-drag-icon svg {
+	width: 32px;
+	height: 32px;
+}
+
+.mobile-explorer-drag-badge {
+	position: absolute;
+	top: 0;
+	inset-inline-end: 0;
+	z-index: 10;
+	box-sizing: border-box;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 6px;
+	border-radius: 11px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	box-shadow: var(--shadow-s);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 22px;
+	text-align: center;
+}
+
 .mobile-explorer-item.is-dragging {
 	opacity: 0.4;
 }
