@@ -15,7 +15,7 @@ import type MobileExplorerPlugin from "./main";
 import { isPathAtOrUnder, isSizeOrder, sortEntries, splitPinnedNotes, type SortOrder } from "./pins";
 import { isShownFile } from "./filters";
 import { canMoveInto, type DragSource } from "./dropTarget";
-import { newNoteContent, noteTitleFromPath } from "./newFile";
+import { newNoteContent } from "./newFile";
 import { attachmentCount, folderSize, formatSize, metaExtension, showsFileStats, type SizeNode } from "./sizes";
 import {
 	countCurrent,
@@ -2860,7 +2860,6 @@ export class MobileExplorerView extends ItemView {
 						const newFile = await this.app.vault.create(
 							path,
 							newNoteContent(
-								noteTitleFromPath(path),
 								new Date(),
 								this.plugin.settings.newNoteH1AndCreated
 							)
@@ -3434,7 +3433,6 @@ export class MobileExplorerView extends ItemView {
 		const file = await this.app.vault.create(
 			path,
 			newNoteContent(
-				noteTitleFromPath(path),
 				new Date(),
 				this.plugin.settings.newNoteH1AndCreated
 			)

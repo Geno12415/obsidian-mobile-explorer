@@ -1,5 +1,6 @@
 import {
 	DropdownComponent,
+	MarkdownView,
 	Notice,
 	addIcon,
 	Plugin,
@@ -23,6 +24,7 @@ import { isPathAtOrUnder, prunePins, rebasePath, rebasePins, type SortOrder } fr
 import type { CounterMode } from "./counters";
 import { printNote } from "./print";
 import { CUSTOM_ICON_SVG } from "./fileType";
+import { autoRenameTarget, isDefaultNoteName } from "./autoRename";
 
 interface Shortcut {
 	folder: string;
@@ -78,6 +80,9 @@ interface MobileExplorerSettings {
 	// New notes start with the file name as H1 plus a created date in YAML
 	// (#7). Off by default; existing notes are never touched.
 	newNoteH1AndCreated: boolean;
+	// Rename a note still named Untitled from its first heading (#24).
+	// Off by default; named notes are never renamed.
+	autoRenameUntitled: boolean;
 	// Show the last modified date and time at the top of each note (#7).
 	// Display only, off by default; never writes to any file.
 	showLastModified: boolean;
@@ -106,8 +111,12 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	showNotePreviewAliases: true,
 	showNotePreviewTextFiles: true,
 	newNoteH1AndCreated: false,
+	autoRenameUntitled: false,
 	showLastModified: false,
 };
+
+// Wait this long after the last keystroke before renaming (#24).
+const AUTO_RENAME_DELAY_MS = 2000;
 
 // The home folder is stored per device (in localStorage, not data.json) so
 // each device can treat a different folder as the top of the explorer.
@@ -149,6 +158,9 @@ export default class MobileExplorerPlugin extends Plugin {
 	// every render and touch event, so this avoids a localStorage round trip
 	// each time.
 	private homePath: string | null = null;
+
+	// Pending auto-rename timers (#24), keyed by note path.
+	private autoRenameTimers = new Map<string, number>();
 
 	// Coalesce the bursts of leaf/layout/file events around navigation and
 	// mode switches into one banner pass (pattern: Obsidian-Running-Head).
@@ -294,6 +306,16 @@ export default class MobileExplorerPlugin extends Plugin {
 		this.registerEvent(
 			this.app.vault.on("modify", () => this.refreshModifiedBanners())
 		);
+		// Auto-rename (#24): every edit restarts the wait; the rename runs once
+		// typing pauses. Only notes still named Untitled are considered.
+		this.registerEvent(
+			this.app.workspace.on("editor-change", (_editor, info) => {
+				if (!this.settings.autoRenameUntitled) return;
+				const file = info.file;
+				if (file && isDefaultNoteName(file.basename))
+					this.scheduleAutoRename(file.path);
+			})
+		);
 		// Reading mode renders sections asynchronously and can drop the
 		// banner; re-inject when a rendered section has no banner above it.
 		this.registerMarkdownPostProcessor((el) => {
@@ -319,9 +341,59 @@ export default class MobileExplorerPlugin extends Plugin {
 	}
 
 	onunload() {
+		for (const id of this.autoRenameTimers.values()) window.clearTimeout(id);
+		this.autoRenameTimers.clear();
 		this.refreshModifiedBanners.cancel();
 		updateModifiedBanners(this.app, false);
 		clearNotePreviewCache();
+	}
+
+	/** Restart the wait for one note; the rename runs when it ends (#24). */
+	private scheduleAutoRename(path: string) {
+		const previous = this.autoRenameTimers.get(path);
+		if (previous !== undefined) window.clearTimeout(previous);
+		this.autoRenameTimers.set(
+			path,
+			window.setTimeout(() => {
+				this.autoRenameTimers.delete(path);
+				void this.runAutoRename(path);
+			}, AUTO_RENAME_DELAY_MS)
+		);
+	}
+
+	/**
+	 * Rename a note from its first heading if it still has a default name
+	 * (#24). Reads the open editor when there is one, so the text is what the
+	 * user sees, not what was last saved. Uses renameFile so links update.
+	 */
+	private async runAutoRename(path: string) {
+		if (!this.settings.autoRenameUntitled) return;
+		const file = this.app.vault.getFileByPath(path);
+		if (!file) return;
+
+		let content: string | null = null;
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			if (
+				leaf.view instanceof MarkdownView &&
+				leaf.view.file?.path === path
+			) {
+				content = leaf.view.editor.getValue();
+				break;
+			}
+		}
+		if (content === null) content = await this.app.vault.cachedRead(file);
+
+		const dir =
+			file.parent && file.parent.path !== "/" ? file.parent.path + "/" : "";
+		const target = autoRenameTarget(file.basename, content, (name) =>
+			this.app.vault.getFileByPath(`${dir}${name}.md`) !== null
+		);
+		if (target === null) return;
+		try {
+			await this.app.fileManager.renameFile(file, `${dir}${target}.md`);
+		} catch (err) {
+			console.error("Mobile Explorer: could not rename note", err);
+		}
 	}
 
 	/**
@@ -397,6 +469,8 @@ export default class MobileExplorerPlugin extends Plugin {
 		}
 		if (typeof this.settings.newNoteH1AndCreated !== "boolean")
 			this.settings.newNoteH1AndCreated = false;
+		if (typeof this.settings.autoRenameUntitled !== "boolean")
+			this.settings.autoRenameUntitled = false;
 		if (typeof this.settings.showLastModified !== "boolean")
 			this.settings.showLastModified = false;
 	}
@@ -794,14 +868,30 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Add title and created date to new notes")
 			.setDesc(
-				"New notes start with the file name as a heading and a created " +
-					"date in YAML. Existing notes are never changed."
+				"New notes start with an empty heading and a created date in " +
+					"YAML. Existing notes are never changed."
 			)
 			.addToggle((toggle) =>
 				toggle
 					.setValue(this.plugin.settings.newNoteH1AndCreated)
 					.onChange(async (value) => {
 						this.plugin.settings.newNoteH1AndCreated = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Rename untitled notes from first heading")
+			.setDesc(
+				"A note still named Untitled is renamed to its first heading " +
+					"after you stop typing for a moment. Notes with a name are " +
+					"never renamed. Links update."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.autoRenameUntitled)
+					.onChange(async (value) => {
+						this.plugin.settings.autoRenameUntitled = value;
 						await this.plugin.saveSettings();
 					})
 			);

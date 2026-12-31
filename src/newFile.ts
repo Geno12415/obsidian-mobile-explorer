@@ -2,7 +2,8 @@
 // Obsidian imports, so it is unit-testable (tests/newFile.test.ts).
 // Content shape adapted from File Tree Alternative 2.6.7 (MIT, ozntel),
 // utils/newFile.ts getFileCreateString; 24-hour time instead of its 12-hour
-// format, and a trailing newline so typing starts below the heading.
+// format, and a trailing newline so typing starts below the heading. The H1
+// is empty (#7 change, 2026-12-31): the file name is not written into it.
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
@@ -16,21 +17,13 @@ function formatTimestamp(date: Date): string {
 
 /**
  * The content a new note starts with. Empty when the setting is off, so
- * creation behaves exactly as before. Only new notes ever get this; old
- * notes are never touched.
+ * creation behaves exactly as before. When on, the H1 is left empty for the
+ * user to type (the file name is never written into the note, #24). Only new
+ * notes ever get this; old notes are never touched.
  */
-export function newNoteContent(
-	fileName: string,
-	now: Date,
-	enabled: boolean
-): string {
+export function newNoteContent(now: Date, enabled: boolean): string {
 	if (!enabled) return "";
-	return `---\ncreated: ${formatTimestamp(now)}\n---\n\n# ${fileName}\n`;
-}
-
-/** The note's file name without its folder or .md extension, for the H1. */
-export function noteTitleFromPath(path: string): string {
-	return path.slice(path.lastIndexOf("/") + 1, -".md".length);
+	return `---\ncreated: ${formatTimestamp(now)}\n---\n\n# \n`;
 }
 
 /** The banner text shown at the top of a note: "Modified YYYY-MM-DD HH:mm". */
