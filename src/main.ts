@@ -111,7 +111,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	showNotePreviewAliases: true,
 	showNotePreviewTextFiles: true,
 	newNoteH1AndCreated: false,
-	autoRenameUntitled: false,
+	autoRenameUntitled: true,
 	showLastModified: false,
 };
 
@@ -470,7 +470,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		if (typeof this.settings.newNoteH1AndCreated !== "boolean")
 			this.settings.newNoteH1AndCreated = false;
 		if (typeof this.settings.autoRenameUntitled !== "boolean")
-			this.settings.autoRenameUntitled = false;
+			this.settings.autoRenameUntitled = true;
 		if (typeof this.settings.showLastModified !== "boolean")
 			this.settings.showLastModified = false;
 	}
