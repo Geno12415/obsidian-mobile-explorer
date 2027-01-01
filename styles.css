@@ -245,20 +245,21 @@ body.is-mobile .mobile-explorer-item {
 	z-index: 2147483647;
 	max-width: 70vw;
 	box-sizing: border-box;
-	/* 1.0.86 (#16): a little see-through and more compact, so the header
-	   back block and arrow stay readable under a drag that reaches them.
-	   1.0.87 (#16): the box hugs its text. Even small padding on all sides,
-	   a set line height (so an inherited tall one cannot pad the box), and
-	   the width is fit to the text (JS pins the measured width, see
-	   beginTouchDrag). Opacity stays at 85%. */
+	/* 1.0.88 (#16): solid, not see-through. The text must not show through
+	   what is behind it, and the header buttons stay readable under a drag.
+	   The box hugs its text: JS pins the width to the widest wrapped line
+	   (ghostFitWidthPx in dragGhost.ts), and the side padding below is the
+	   same GHOST_ROW_PAD_PX. The title size is the row title's size, and
+	   the line height matches the row title too. */
 	padding: 6px;
 	line-height: 1.3;
 	width: fit-content;
 	border-radius: 10px;
 	background: var(--interactive-accent);
 	color: var(--text-on-accent);
-	font-size: var(--font-ui-medium);
-	opacity: 0.85;
+	font-size: var(--mx-row-title-size);
+	font-weight: normal;
+	opacity: 1;
 	/* 1.0.83 (#16): the title wraps onto more lines instead of being cut
 	   with an ellipsis. Long words without spaces break where needed. */
 	white-space: normal;
@@ -387,8 +388,16 @@ body.is-mobile .mobile-explorer-item {
 	min-width: 0;
 }
 
+/* 1.0.88 (#16): one title size for a list row and the held ghost, so the
+   ghost text matches the row title. Desktop changes the variable, not the
+   two rules, so they cannot drift apart. */
+.mobile-explorer-item-name,
+.mobile-explorer-drag-ghost {
+	--mx-row-title-size: 16px;
+}
+
 .mobile-explorer-item-name {
-	font-size: 16px;
+	font-size: var(--mx-row-title-size);
 	color: var(--text-normal);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -613,8 +622,9 @@ body:not(.is-mobile) .mobile-explorer-item.is-folder .mobile-explorer-item-icon 
 	height: 14px;
 }
 
-body:not(.is-mobile) .mobile-explorer-item-name {
-	font-size: 13px;
+body:not(.is-mobile) .mobile-explorer-item-name,
+body:not(.is-mobile) .mobile-explorer-drag-ghost {
+	--mx-row-title-size: 13px;
 }
 
 body:not(.is-mobile) .mobile-explorer-item-meta {

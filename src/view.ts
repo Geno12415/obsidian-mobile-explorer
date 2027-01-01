@@ -51,7 +51,9 @@ import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import {
 	GHOST_TILE_PX,
 	ghostPlan,
+	ghostFitWidthPx,
 	ghostRowWidthPx,
+	ghostTopPx,
 	ghostTileShowsPicture,
 } from "./dragGhost";
 import {
@@ -3658,12 +3660,39 @@ export class MobileExplorerView extends ItemView {
 		// during the move was far smaller than the final box.
 		const { vw } = this.viewportSize(doc);
 		const naturalWidth = this.touchGhostEl.offsetWidth;
-		const width = isCount
+		let width = isCount
 			? Math.max(1, naturalWidth)
 			: ghostRowWidthPx(naturalWidth, vw);
 		this.touchGhostEl.setCssStyles({ width: `${width}px` });
+		// 1.0.88 (#16): a title that wraps must not keep the full cap width
+		// (that left empty space on the right). Fit the box to the widest
+		// line the text really takes at that width.
+		if (!isCount) {
+			const widest = this.widestLinePx(this.touchGhostEl);
+			if (widest > 0) {
+				width = ghostFitWidthPx(widest, vw);
+				this.touchGhostEl.setCssStyles({ width: `${width}px` });
+			}
+		}
 		this.touchGhostWidth = width;
 		this.touchGhostHeight = this.touchGhostEl.offsetHeight || 36;
+	}
+
+	/**
+	 * Width of the widest rendered line of a ghost's text, CSS px (1.0.88,
+	 * #16). Zero when the text has no box yet.
+	 */
+	private widestLinePx(el: HTMLElement): number {
+		const text = el.firstChild;
+		if (!text) return 0;
+		const range = el.ownerDocument.createRange();
+		range.selectNodeContents(text);
+		let widest = 0;
+		for (const rect of Array.from(range.getClientRects())) {
+			widest = Math.max(widest, rect.width);
+		}
+		range.detach();
+		return widest;
 	}
 
 	private updateTouchDrag(x: number, y: number) {
@@ -3689,12 +3718,12 @@ export class MobileExplorerView extends ItemView {
 			left = Math.max(margin, Math.min(left, Math.max(margin, vw - gw - margin)));
 			// Bottom edge a fixed gap above the finger (the finger
 			// never hides the ghost, and the gap does not grow with
-			// the ghost's height).
-			let top = y - gh - 16;
-			top = Math.max(
-				margin,
-				Math.min(top, Math.max(margin, vh - gh - margin))
-			);
+			// the ghost's height). 1.0.88 (#16): when that lands over the
+			// header buttons, the ghost goes below the finger instead.
+			const headerBottom = this.headerEl?.isConnected
+				? this.headerEl.getBoundingClientRect().bottom
+				: 0;
+			const top = ghostTopPx(y, gh, headerBottom, vh, 16, margin);
 			ghost.setCssStyles({
 				left: `${left}px`,
 				top: `${top}px`,

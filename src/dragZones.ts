@@ -50,6 +50,13 @@ export const MIN_GHOST_OVERLAP_PX = 8;
  */
 export const EDGE_TOUCH_PX = 12;
 
+/**
+ * Least width (px) a held note must cover of the edge band to claim the edge,
+ * unless it touches the screen edge (1.0.88, #16). Stops a wide note dropped
+ * in the middle of the list from exiting a folder because of a sliver.
+ */
+export const EDGE_MIN_OVERLAP_PX = 24;
+
 /** Lower value wins when two zones tie: buttons before the back block. */
 const PRIORITY: Record<Exclude<DragZone, "none">, number> = {
 	pin: 0,
@@ -132,7 +139,9 @@ export function ghostTouchesEdge(ghost: ZoneRect, strip: ZoneRect, rtl = false):
  *   MIN_GHOST_OVERLAP_PX in both directions. The claim is the shared area.
  * - Trash: the ghost's centre must be inside the button, so a ghost only
  *   passing over it never trashes anything.
- * - Edge strip: any shared area, or a ghost touching the edge (ghostTouchesEdge).
+ * - Edge strip (1.0.88): the ghost touches the edge (ghostTouchesEdge), or it
+ *   covers at least EDGE_MIN_OVERLAP_PX of the band. A middle-of-list note that
+ *   only reaches a few px into the band no longer counts as the edge.
  */
 export function ghostClaim(
 	zone: DragZone,
@@ -142,7 +151,12 @@ export function ghostClaim(
 ): number | null {
 	if (zone === "none") return null;
 	if (zone === "edge") {
-		if (!rectsOverlap(ghost, rect) && !ghostTouchesEdge(ghost, rect, rtl)) return null;
+		// 1.0.88 (#16): a sliver of a wide note reaching into the band does not
+		// count. The ghost must touch the edge, or cover at least
+		// EDGE_MIN_OVERLAP_PX of the band.
+		if (!rectsOverlap(ghost, rect)) return null;
+		const sharedW = Math.min(ghost.right, rect.right) - Math.max(ghost.left, rect.left);
+		if (!ghostTouchesEdge(ghost, rect, rtl) && sharedW < EDGE_MIN_OVERLAP_PX) return null;
 		const area = overlapArea(ghost, rect);
 		return area > 0 ? area : null;
 	}

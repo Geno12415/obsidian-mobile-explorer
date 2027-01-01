@@ -6,11 +6,16 @@ import {
 	GHOST_STACK_MAX,
 	GHOST_STACK_POSES,
 	GHOST_TILE_PX,
+	GHOST_ROW_MAX_PX,
 	GHOST_ROW_MAX_VW,
+	GHOST_ROW_PAD_PX,
 	ghostBadgeText,
+	ghostFitWidthPx,
 	ghostPlan,
+	ghostRowCapPx,
 	ghostRowWidthPx,
 	ghostTileShowsPicture,
+	ghostTopPx,
 } from "../src/dragGhost";
 
 describe("grid drag ghost sizes", () => {
@@ -136,3 +141,60 @@ describe("row drag ghost width (1.0.83, #16)", () => {
 	});
 });
 
+
+describe("row ghost cap and fit (1.0.88, #16)", () => {
+	it("caps at 70% of the view on a small phone and at 280px on a wider view", () => {
+		expect(ghostRowCapPx(360)).toBe(360 * GHOST_ROW_MAX_VW);
+		expect(ghostRowCapPx(412)).toBe(GHOST_ROW_MAX_PX);
+		expect(ghostRowCapPx(600)).toBe(GHOST_ROW_MAX_PX);
+	});
+
+	it("never goes below one pixel for a missing view", () => {
+		expect(ghostRowCapPx(0)).toBe(1);
+		expect(ghostRowCapPx(Number.NaN)).toBe(1);
+	});
+
+	it("fits the box to the widest line plus the side padding, rounded up", () => {
+		expect(ghostFitWidthPx(100.2, 360)).toBe(Math.ceil(100.2) + 2 * GHOST_ROW_PAD_PX);
+		expect(ghostFitWidthPx(100, 360)).toBe(100 + 2 * GHOST_ROW_PAD_PX);
+	});
+
+	it("a wrapped title with short lines gets a box that ends at its text, not the cap", () => {
+		const cap = ghostRowCapPx(360);
+		const fitted = ghostFitWidthPx(150, 360);
+		expect(fitted).toBeLessThan(cap);
+		expect(fitted).toBe(150 + 2 * GHOST_ROW_PAD_PX);
+	});
+
+	it("a widest line at or beyond the cap keeps the cap", () => {
+		const cap = ghostRowCapPx(360);
+		expect(ghostFitWidthPx(cap, 360)).toBe(cap);
+		expect(ghostFitWidthPx(cap * 3, 360)).toBe(cap);
+	});
+
+	it("a missing widest line uses the cap", () => {
+		expect(ghostFitWidthPx(0, 360)).toBe(ghostRowCapPx(360));
+		expect(ghostFitWidthPx(Number.NaN, 360)).toBe(ghostRowCapPx(360));
+	});
+});
+
+describe("row ghost top (1.0.88, #16)", () => {
+	const h = 40;
+	const headerBottom = 56;
+	const vh = 640;
+
+	it("sits above the finger when there is room under the header", () => {
+		expect(ghostTopPx(300, h, headerBottom, vh)).toBe(300 - h - 16);
+	});
+
+	it("drops below the finger when above would cover the header buttons", () => {
+		// Finger just under the header: above would reach up into the bar.
+		expect(ghostTopPx(70, h, headerBottom, vh)).toBe(70 + 16);
+		expect(ghostTopPx(10, h, headerBottom, vh)).toBe(10 + 16);
+	});
+
+	it("never goes above the top margin or below the bottom margin", () => {
+		expect(ghostTopPx(0, h, 0, vh)).toBeGreaterThanOrEqual(8);
+		expect(ghostTopPx(vh + 50, h, headerBottom, vh)).toBe(vh - h - 8);
+	});
+});

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	EDGE_MIN_OVERLAP_PX,
 	EDGE_STRIP_PX,
 	EDGE_TOUCH_PX,
 	HIT_SLOP_PX,
@@ -341,6 +342,42 @@ describe("edge strip touch (1.0.87, #16)", () => {
 		const rtlStrip = edgeStripRect(view, 48, true);
 		expect(ghostTouchesEdge(box(300, 300, 352, 360), rtlStrip, true)).toBe(true);
 		expect(ghostTouchesEdge(box(0, 300, 100, 360), rtlStrip, true)).toBe(false);
+	});
+});
+
+describe("edge claim needs a real overlap, not a sliver (1.0.88, #16)", () => {
+	const view = box(0, 56, 360, 640);
+	const strip = edgeStripRect(view);
+	it("a wide note that only reaches a few px into the band does not claim the edge", () => {
+		// Long note centred in the list at 360px: its left side is at 54, 10px into the 64px band.
+		const sliver = box(54, 300, 306, 360);
+		expect(ghostTouchesEdge(sliver, strip)).toBe(false);
+		expect(ghostClaim("edge", sliver, strip)).toBeNull();
+		expect(zoneForDrag(180, 500, sliver, hits)).toBe("none");
+	});
+	it("a note covering at least EDGE_MIN_OVERLAP_PX of the band claims the edge", () => {
+		const covering = box(EDGE_STRIP_PX - EDGE_MIN_OVERLAP_PX, 300, 300, 360);
+		expect(ghostTouchesEdge(covering, strip)).toBe(false);
+		expect(ghostClaim("edge", covering, strip)).toBe(EDGE_MIN_OVERLAP_PX * 60);
+	});
+	it("a note just under the threshold does not claim the edge", () => {
+		const under = box(EDGE_STRIP_PX - EDGE_MIN_OVERLAP_PX + 1, 300, 300, 360);
+		expect(ghostClaim("edge", under, strip)).toBeNull();
+	});
+	it("a note that touches the screen edge always claims it, even narrow", () => {
+		const touching = box(0, 300, 20, 360);
+		expect(ghostClaim("edge", touching, strip)).not.toBeNull();
+	});
+	it("in RTL the same rule applies on the right band", () => {
+		const rtlStrip = edgeStripRect(view, 48, true);
+		// Right side 10px into the right band (band starts at rtlStrip.left), 252px wide.
+		const sliverRight = rtlStrip.left + 10;
+		const sliver = box(sliverRight - 252, 300, sliverRight, 360);
+		expect(ghostTouchesEdge(sliver, rtlStrip, true)).toBe(false);
+		expect(ghostClaim("edge", sliver, rtlStrip, true)).toBeNull();
+		// The same note with its right side at the screen edge does claim it.
+		const atEdge = box(360 - 252, 300, 360, 360);
+		expect(ghostClaim("edge", atEdge, rtlStrip, true)).not.toBeNull();
 	});
 });
 

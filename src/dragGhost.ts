@@ -101,15 +101,63 @@ export function ghostPlan(paths: readonly string[]): GhostPlan {
 /** The row ghost is at most this share of the view width; its title wraps inside it. */
 export const GHOST_ROW_MAX_VW = 0.7;
 
+/** The row ghost is never wider than this, CSS px, even on a wide view (1.0.88, #16). */
+export const GHOST_ROW_MAX_PX = 280;
+
+/** Left and right padding of a row ghost, CSS px. Must match styles.css. */
+export const GHOST_ROW_PAD_PX = 6;
+
+/**
+ * Widest a row ghost may be, CSS px (1.0.88, #16): 70% of the view, and at
+ * most GHOST_ROW_MAX_PX. Keeps the ghost clear of the header buttons at
+ * common phone widths, and lets a long title wrap onto readable lines.
+ */
+export function ghostRowCapPx(viewportPx: number): number {
+	const vw = Number.isFinite(viewportPx) && viewportPx > 0 ? viewportPx : 0;
+	return Math.max(1, Math.min(vw * GHOST_ROW_MAX_VW, GHOST_ROW_MAX_PX));
+}
+
 /**
  * Pinned width of a row ghost, CSS px (1.0.83, #16). The natural width of the
- * full title, capped at 70% of the view, so a long title wraps onto more
+ * full title, capped by ghostRowCapPx, so a long title wraps onto more
  * lines instead of being cut short. A missing or zero natural width uses the cap.
  */
 export function ghostRowWidthPx(naturalPx: number, viewportPx: number): number {
-	const cap = viewportPx * GHOST_ROW_MAX_VW;
-	if (!Number.isFinite(naturalPx) || naturalPx <= 0) return Math.max(1, cap);
+	const cap = ghostRowCapPx(viewportPx);
+	if (!Number.isFinite(naturalPx) || naturalPx <= 0) return cap;
 	return Math.max(1, Math.min(naturalPx, cap));
+}
+
+/**
+ * Width of a row ghost fitted to its text (1.0.88, #16): the widest rendered
+ * line plus the side padding, rounded up so the lines do not re-wrap, and
+ * never wider than the cap. The box then ends at the last character.
+ * A missing or zero widest line uses the cap.
+ */
+export function ghostFitWidthPx(widestLinePx: number, viewportPx: number): number {
+	const cap = ghostRowCapPx(viewportPx);
+	if (!Number.isFinite(widestLinePx) || widestLinePx <= 0) return cap;
+	const fitted = Math.ceil(widestLinePx) + 2 * GHOST_ROW_PAD_PX;
+	return Math.max(1, Math.min(fitted, cap));
+}
+
+/**
+ * Top of a row ghost, CSS px (1.0.88, #16). Normally the ghost sits `gapPx`
+ * above the finger. When that would put it over the header (the buttons
+ * row), it sits below the finger instead, so the header buttons stay visible.
+ * The result is clamped to the view.
+ */
+export function ghostTopPx(
+	fingerY: number,
+	ghostHeightPx: number,
+	headerBottomPx: number,
+	viewHeightPx: number,
+	gapPx = 16,
+	marginPx = 8
+): number {
+	const above = fingerY - ghostHeightPx - gapPx;
+	const wanted = above < headerBottomPx + marginPx ? fingerY + gapPx : above;
+	return Math.max(marginPx, Math.min(wanted, Math.max(marginPx, viewHeightPx - ghostHeightPx - marginPx)));
 }
 
 /**
