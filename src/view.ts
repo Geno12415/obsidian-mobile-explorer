@@ -62,6 +62,7 @@ import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import { isVideoBadgeExtension, mediaThumbKind } from "./mediaThumb";
 import { loadVideoDuration, peekVideoDuration } from "./videoDuration";
 import { titleLinesClass, titleLinesFor } from "./titleLines";
+import { buildTagLine } from "./tagLine";
 import { DISPLAY_SIZE_CLASSES, displaySizeClass } from "./displaySize";
 import {
 	GHOST_TILE_PX,
@@ -3249,7 +3250,7 @@ export class MobileExplorerView extends ItemView {
 			item.removeClass("has-preview-thumbs");
 			item
 				.querySelectorAll(
-					".mobile-explorer-item-preview, .mobile-explorer-item-preview-meta, .mobile-explorer-item-thumbs, .mobile-explorer-item-tag"
+					".mobile-explorer-item-preview, .mobile-explorer-item-preview-meta, .mobile-explorer-item-thumbs, .mobile-explorer-item-tags"
 				)
 				.forEach((el) => el.remove());
 			const { titleLine, tagChips } = splitPreviewParts(
@@ -3282,9 +3283,9 @@ export class MobileExplorerView extends ItemView {
 					})
 				);
 			}
-			for (const tag of tagChips) {
-				foot.createSpan({ cls: "mobile-explorer-item-tag", text: tag });
-			}
+			// Tags sit on their own full-width line under the meta text (#60).
+			const tagLine = buildTagLine(tagChips, content.ownerDocument);
+			if (tagLine) foot.after(tagLine);
 			// Notes show no side thumbnails in "List + image grid" (#16).
 			const sideThumbs =
 				normalizeViewMode(settings.viewMode) === "list" && allowNoteImageThumbs(settings);

@@ -846,6 +846,17 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	text-overflow: ellipsis;
 	unicode-bidi: plaintext;
 }
+/* Tags on their own line under the meta text (#60). The line is full width,
+   so chips wrap inside it and never flow into the date and size text. */
+.mobile-explorer-item-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 3px 6px;
+	padding-top: 3px;
+}
+.mobile-explorer-item-tags .mobile-explorer-item-tag {
+	margin: 0;
+}
 .mobile-explorer-item.has-preview-lines-1 .mobile-explorer-item-preview {
 	-webkit-line-clamp: 1;
 }
