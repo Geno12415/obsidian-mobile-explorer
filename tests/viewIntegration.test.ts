@@ -467,6 +467,53 @@ describe("Display size (#28)", () => {
 	});
 });
 
+describe("Full Grid tiles: note text (#44, #45)", () => {
+	// Reports every cell as on screen when it is watched, so the text loads.
+	class VisibleObserver {
+		constructor(private cb: (entries: any[]) => void) {}
+		observe(el: Element) {
+			this.cb([{ target: el, isIntersecting: true }]);
+		}
+		unobserve() {}
+		disconnect() {}
+	}
+	let realObserver: unknown;
+	beforeEach(() => {
+		vault.files.set("A/secret1.md", "# Title\nsome text for the tile");
+		realObserver = globalThis.IntersectionObserver;
+		globalThis.IntersectionObserver = VisibleObserver as any;
+	});
+	afterEach(() => {
+		globalThis.IntersectionObserver = realObserver as any;
+	});
+
+	it("shows the start of a note in its tile when note preview is on", async () => {
+		settings.viewMode = "tiles";
+		settings.showNotePreview = true;
+		view.onSettingsChanged();
+		await enter("A");
+		const tile = [...view.contentEl.querySelectorAll(".mobile-explorer-grid-item")].find(
+			(el: any) => el.querySelector(".mobile-explorer-grid-name")?.textContent === "secret1"
+		) as HTMLElement;
+		expect(tile).toBeTruthy();
+		expect(tile.querySelector(".mobile-explorer-grid-excerpt")?.textContent).toContain("some text");
+	});
+
+	it("keeps the icon and name when note preview is off, or on level 3", async () => {
+		settings.viewMode = "tiles";
+		settings.showNotePreview = false;
+		view.onSettingsChanged();
+		await enter("A");
+		expect(view.contentEl.querySelector(".mobile-explorer-grid-excerpt")).toBeNull();
+		settings.showNotePreview = true;
+		settings.thumbnailLevel = 3;
+		view.onSettingsChanged();
+		await enter("A");
+		expect(view.contentEl.querySelector(".mobile-explorer-grid-excerpt")).toBeNull();
+		expect(view.contentEl.querySelector(".mobile-explorer-grid-icon")).not.toBeNull();
+	});
+});
+
 describe("In-list search (#8)", () => {
 	beforeEach(() => {
 		// Focus only counts for an element that is in the page.

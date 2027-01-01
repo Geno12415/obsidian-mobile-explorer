@@ -48,8 +48,8 @@ import {
 } from "./gridLayout";
 import { allowImageFileThumb, allowMediaRowThumb, allowNoteImageThumbs } from "./thumbGate";
 import { loadMediaThumb, peekMediaThumb } from "./mediaThumbLoader";
+import { tileContentFor } from "./fullGrid";
 import {
-	gridCellShowsPicture,
 	isTilesMode,
 	normalizeViewMode,
 	splitForViewMode,
@@ -2700,9 +2700,14 @@ export class MobileExplorerView extends ItemView {
 		// on level 3 or when a picture fails.
 		this.showGridIcon(thumb, file);
 		this.addVideoBadge(thumb, file);
-		if (gridCellShowsPicture(this.plugin.settings.thumbnailLevel, file.extension)) {
-			this.showGridThumb(item, thumb, file, edge);
-		}
+		// Tile content (#44, #45): a picture, a note's text, or the icon and name.
+		const content = tileContentFor(
+			this.plugin.settings.thumbnailLevel,
+			file.extension,
+			this.plugin.settings.showNotePreview
+		);
+		if (content === "picture") this.showGridThumb(item, thumb, file, edge);
+		if (content === "excerpt") this.showGridExcerpt(item, thumb, file);
 		item.createDiv({ cls: "mobile-explorer-grid-name", text: file.basename });
 		setIcon(item.createDiv("mobile-explorer-grid-check"), "check");
 		this.renderPinMarker(item, file.path);
@@ -2714,6 +2719,35 @@ export class MobileExplorerView extends ItemView {
 		this.bindFileClick(item, file);
 		this.addContextMenu(item, file, true, true);
 		return item;
+	}
+
+	/**
+	 * A note tile shows the start of its text once its note preview is read
+	 * (#44). The type icon stays when there is no text or the read fails.
+	 */
+	private showGridExcerpt(item: HTMLElement, thumb: HTMLElement, file: TFile) {
+		const apply = (preview: NotePreview) => {
+			this.endGridWait(item);
+			if (!preview.excerpt || !item.isConnected) return;
+			thumb.empty();
+			thumb.createDiv({
+				cls: "mobile-explorer-grid-excerpt",
+				text: preview.excerpt,
+			});
+		};
+		const cached = peekNotePreview(file);
+		if (cached) {
+			apply(cached);
+			return;
+		}
+		this.whenGridVisible(item, () => {
+			loadNotePreview(file, this.app)
+				.then(apply)
+				.catch((error: unknown) => {
+					this.endGridWait(item);
+					console.error("Mobile Explorer: grid note preview failed", error);
+				});
+		});
 	}
 
 	private showGridIcon(thumb: HTMLElement, file: TFile) {

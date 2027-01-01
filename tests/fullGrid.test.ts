@@ -58,3 +58,53 @@ describe("full Grid view mode (#43)", () => {
 		expect(columnsRowVisible("list")).toBe(false);
 	});
 });
+
+// Full Grid tile rules (#44, #45): what each tile shows in its square.
+import {
+	TILES_FOLLOW_DISPLAY_SIZE,
+	mediaTileShowsPicture,
+	noteTileShowsExcerpt,
+	tileContentFor,
+} from "../src/fullGrid";
+
+describe("full Grid tile content (#44, #45)", () => {
+	it("keeps tiles on the Columns size, not the display size (#28, #46)", () => {
+		expect(TILES_FOLLOW_DISPLAY_SIZE).toBe(false);
+	});
+
+	it("shows a note's text only when note preview is on and the level is not 3 (#44)", () => {
+		expect(noteTileShowsExcerpt(1, true)).toBe(true);
+		expect(noteTileShowsExcerpt(2, true)).toBe(true);
+		expect(noteTileShowsExcerpt(3, true)).toBe(false);
+		expect(noteTileShowsExcerpt(1, false)).toBe(false);
+		expect(noteTileShowsExcerpt(2, false)).toBe(false);
+	});
+
+	it("gives pictures to images and videos on levels 1 and 2 (#45)", () => {
+		expect(mediaTileShowsPicture(1, "png")).toBe(true);
+		expect(mediaTileShowsPicture(2, "JPG")).toBe(true);
+		expect(mediaTileShowsPicture(2, "mp4")).toBe(true);
+		expect(mediaTileShowsPicture(3, "png")).toBe(false);
+		expect(mediaTileShowsPicture(3, "mp4")).toBe(false);
+	});
+
+	it("gives a PDF its picture only on level 2 (#45)", () => {
+		expect(mediaTileShowsPicture(2, "pdf")).toBe(true);
+		expect(mediaTileShowsPicture(2, "PDF")).toBe(true);
+		expect(mediaTileShowsPicture(1, "pdf")).toBe(false);
+		expect(mediaTileShowsPicture(3, "pdf")).toBe(false);
+	});
+
+	it("picks the tile square: picture, note text, or icon and name (#44, #45)", () => {
+		expect(tileContentFor(1, "md", true)).toBe("excerpt");
+		expect(tileContentFor(1, "MD", true)).toBe("excerpt");
+		expect(tileContentFor(1, "md", false)).toBe("icon");
+		expect(tileContentFor(3, "md", true)).toBe("icon");
+		expect(tileContentFor(1, "jpg", false)).toBe("picture");
+		expect(tileContentFor(2, "pdf", false)).toBe("picture");
+		expect(tileContentFor(1, "pdf", true)).toBe("icon");
+		expect(tileContentFor(3, "mp4", true)).toBe("icon");
+		expect(tileContentFor(2, "docx", true)).toBe("icon");
+		expect(tileContentFor(2, "zip", true)).toBe("icon");
+	});
+});
