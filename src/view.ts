@@ -49,6 +49,7 @@ import {
 	splitForViewMode,
 } from "./viewMode";
 import { fileTypeIcon, fileTypeLabel } from "./fileType";
+import { isVideoBadgeExtension } from "./mediaThumb";
 import {
 	GHOST_TILE_PX,
 	ghostPlan,
@@ -73,6 +74,7 @@ import {
 } from "./selection";
 import { ConfirmTrashModal } from "./confirmTrash";
 import {
+	EDGE_SPRING_DELAY_MS,
 	EDGE_STRIP_PX,
 	HIT_SLOP_PX,
 	dragZoneAction,
@@ -212,6 +214,12 @@ export class MobileExplorerView extends ItemView {
 	private gridEdge = 0;
 	private touchScrollTimer: number | null = null;
 	private touchScrollSpeed = 0;
+	// Latest finger point of a touch drag, and the animation frame that will
+	// apply it. Touch moves only record the point; the ghost, drop target and
+	// auto-scroll update once per frame, so the ghost is painted with the
+	// newest finger position instead of trailing it.
+	private pendingTouchPoint: { x: number; y: number } | null = null;
+	private touchFrame: number | null = null;
 	private showingRecents = false;
 	private navBackStack: string[] = [];
 	private navForwardStack: string[] = [];
@@ -601,6 +609,31 @@ export class MobileExplorerView extends ItemView {
 		this.containerEl
 			.querySelectorAll<HTMLElement>(".is-drop-target")
 			.forEach((el) => el.removeClass("is-drop-target"));
+		this.clearInsertLine();
+	}
+
+	/** Removes the thin insertion line from every row (1.0.90). */
+	private clearInsertLine() {
+		this.listEl
+			.querySelectorAll<HTMLElement>(".is-insert-above, .is-insert-below")
+			.forEach((el) => el.removeClass("is-insert-above", "is-insert-below"));
+	}
+
+	/**
+	 * The thin line above or below the row a release would land beside (1.0.90).
+	 * It shows only when the list background is the drop target (a note row, or
+	 * a folder that cannot take the drop), on the half of the row the finger is
+	 * on. A folder row that takes the drop keeps its own highlight instead, and
+	 * an empty area shows nothing.
+	 */
+	private syncInsertLine(x: number, y: number) {
+		this.clearInsertLine();
+		if (this.activeDropEl !== this.wrapperEl) return;
+		const node = this.viewDoc().elementFromPoint(x, y);
+		const row = node?.closest<HTMLElement>(".mobile-explorer-item");
+		if (!row || !this.listEl.contains(row)) return;
+		const rect = row.getBoundingClientRect();
+		row.addClass(y < rect.top + rect.height / 2 ? "is-insert-above" : "is-insert-below");
 	}
 
 	/** Removes the old lists that were kept while a drag ran. */
@@ -2014,12 +2047,21 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	/**
-	 * Ask, then trash. Every delete of more than the one long-pressed item
-	 * goes through here: the selection bar, the selection menu and a drop on
-	 * the trash button.
+	 * The one delete confirmation (1.0.90). Used by the drag-to-trash zone, the
+	 * selection bar's trash button and "Delete N items" in the long-press menu.
+	 * One item gets Obsidian's own "Delete file" dialog (folders get the folder
+	 * wording), which deletes it when confirmed. Several items get the same
+	 * style of card with the count. Cancel deletes nothing.
 	 */
 	private confirmTrash(items: TAbstractFile[]) {
 		if (items.length === 0) return;
+		if (items.length === 1) {
+			const [item] = items;
+			void this.app.fileManager.promptForDeletion(item).then((deleted) => {
+				if (deleted && this.selectionMode) this.exitSelectionMode();
+			});
+			return;
+		}
 		let folders = 0;
 		let files = 0;
 		const count = (folder: TFolder) => {
@@ -2034,11 +2076,13 @@ export class MobileExplorerView extends ItemView {
 				count(item);
 			}
 		}
+		const vault = this.app.vault as unknown as { getConfig?: (key: string) => unknown };
 		new ConfirmTrashModal(
 			this.app,
 			items.length,
 			() => void this.trashItems(items),
-			folderContentsNote(folders, files)
+			folderContentsNote(folders, files),
+			vault.getConfig?.("trashOption")
 		).open();
 	}
 
@@ -2496,6 +2540,7 @@ export class MobileExplorerView extends ItemView {
 		// The type icon holds the square until a picture is ready, and stays
 		// on level 3 or when a picture fails.
 		this.showGridIcon(thumb, file);
+		this.addVideoBadge(thumb, file);
 		if (gridCellShowsPicture(this.plugin.settings.thumbnailLevel, file.extension)) {
 			this.showGridThumb(item, thumb, file, edge);
 		}
@@ -2535,6 +2580,7 @@ export class MobileExplorerView extends ItemView {
 			img.decoding = "async";
 			img.draggable = false;
 			img.alt = "";
+			this.addVideoBadge(thumb, file);
 		};
 		const cached = peekMediaThumb(file, edge);
 		if (cached !== null) {
@@ -2562,6 +2608,16 @@ export class MobileExplorerView extends ItemView {
 				});
 		};
 		this.whenGridVisible(item, load);
+	}
+
+	/**
+	 * Play-triangle badge in the corner of a video's thumbnail or type icon
+	 * (1.0.90, #G). Added after each change of the slot, since that empties it.
+	 */
+	private addVideoBadge(slot: HTMLElement, file: TFile) {
+		if (!isVideoBadgeExtension(file.extension)) return;
+		slot.addClass("has-video-badge");
+		slot.createSpan({ cls: "mobile-explorer-video-badge", attr: { "aria-hidden": "true" } });
 	}
 
 	/** Run `load` when the grid cell is on screen (with a margin). */
@@ -2900,6 +2956,7 @@ export class MobileExplorerView extends ItemView {
 			img.decoding = "async";
 			img.draggable = false;
 			img.alt = "";
+			this.addVideoBadge(icon, file);
 		};
 		const cached = peekMediaThumb(file);
 		if (cached !== null) {
@@ -3800,7 +3857,29 @@ export class MobileExplorerView extends ItemView {
 		return widest;
 	}
 
+	/** Records the finger point; the frame applies it (see applyTouchDrag). */
 	private updateTouchDrag(x: number, y: number) {
+		this.pendingTouchPoint = { x, y };
+		if (this.touchFrame !== null) return;
+		this.touchFrame = window.requestAnimationFrame(() => {
+			this.touchFrame = null;
+			this.flushTouchDrag();
+		});
+	}
+
+	/** Applies the pending finger point now, cancelling the queued frame. */
+	private flushTouchDrag() {
+		if (this.touchFrame !== null) {
+			window.cancelAnimationFrame(this.touchFrame);
+			this.touchFrame = null;
+		}
+		const point = this.pendingTouchPoint;
+		if (!point) return;
+		this.pendingTouchPoint = null;
+		this.applyTouchDrag(point.x, point.y);
+	}
+
+	private applyTouchDrag(x: number, y: number) {
 		const ghost = this.touchGhostEl;
 		if (ghost) {
 			// Position by explicit left/top from the finger, using the
@@ -3841,6 +3920,7 @@ export class MobileExplorerView extends ItemView {
 
 		this.lastDragPoint = { x, y };
 		this.syncDropTarget(x, y);
+		this.syncInsertLine(x, y);
 
 		// Auto-scroll the list while the finger is near its top/bottom edge.
 		const rect = this.listEl.getBoundingClientRect();
@@ -3859,6 +3939,8 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	private endTouchDrag(drop: boolean) {
+		// Apply the last finger point first, so the drop target is current.
+		this.flushTouchDrag();
 		const zone = this.activeDropEl;
 		// Read the zone before endDrag clears it. A second end event finds no
 		// zone and no drag, so it does nothing.
@@ -3939,7 +4021,9 @@ export class MobileExplorerView extends ItemView {
 	): HTMLElement | null {
 		const hits: ZoneHit[] = [];
 		const byZone = new Map<DragZone, HTMLElement>();
-		const wrapperRect = this.wrapperEl.getBoundingClientRect();
+		// The edge band runs the whole height of the view, header included
+		// (1.0.90): any part of the left edge goes up a folder.
+		const viewRect = this.containerEl.getBoundingClientRect();
 		const rtl = this.isRtl();
 		this.containerEl
 			.querySelectorAll<HTMLElement>("[data-drag-zone]")
@@ -3949,7 +4033,7 @@ export class MobileExplorerView extends ItemView {
 				if (!opts || (opts.canDrop && !opts.canDrop())) return;
 				const rect =
 					zone === "edge"
-						? edgeStripRect(wrapperRect, EDGE_STRIP_PX, rtl)
+						? edgeStripRect(viewRect, EDGE_STRIP_PX, rtl)
 						: inflateRect(el.getBoundingClientRect(), HIT_SLOP_PX);
 				hits.push({ zone, rect });
 				byZone.set(zone, el);
@@ -4005,7 +4089,7 @@ export class MobileExplorerView extends ItemView {
 	 * Drop rules for the back block and the left edge strip (#16, 1.0.80).
 	 * The target is read live, so it stays right after a spring navigation.
 	 */
-	private backDropOptions(): DropZoneOptions {
+	private backDropOptions(springDelay = 450): DropZoneOptions {
 		return {
 			canDrop: () => {
 				const target = this.dragBackTarget();
@@ -4017,7 +4101,7 @@ export class MobileExplorerView extends ItemView {
 			},
 			onDrop: () => this.onZoneDrop("back"),
 			springNavigate: () => this.navigateToParent(true),
-			springDelay: 450,
+			springDelay,
 			springOnce: true,
 		};
 	}
@@ -4052,7 +4136,9 @@ export class MobileExplorerView extends ItemView {
 		const strip = this.wrapperEl.createDiv("mobile-explorer-edge-strip");
 		strip.setAttr("data-drag-zone", "edge");
 		if (this.isRtl()) strip.addClass("is-rtl");
-		this.setupDropZone(strip, this.backDropOptions());
+		// The edge goes up at once when the finger touches it (1.0.90), not
+		// after the back block's hover delay.
+		this.setupDropZone(strip, this.backDropOptions(EDGE_SPRING_DELAY_MS));
 		this.edgeStripEl = strip;
 	}
 

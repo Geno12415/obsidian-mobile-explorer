@@ -88,7 +88,7 @@
 	font-weight: 700;
 	color: var(--text-normal);
 	flex: 0 1 auto;
-	min-width: 80px;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -356,9 +356,19 @@ body.is-mobile .mobile-explorer-item {
 	box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
 
-.mobile-explorer-wrapper.is-drop-target {
-	box-shadow: inset 0 0 0 2px var(--interactive-accent);
-	border-radius: 6px;
+/* Whole-list outline during a drag: rejected by the member (1.0.90), never
+   bring it back. The list background no longer draws anything; a thin
+   insertion line on the row shows where a release lands instead. */
+
+/* Thin insertion line above or below a note or folder row during a drag
+   (1.0.90). Inset shadow, so it stays inside the row and needs no
+   positioning. Top and bottom are not direction-dependent, so RTL is safe. */
+.mobile-explorer-item.is-insert-above {
+	box-shadow: inset 0 2px 0 0 var(--interactive-accent);
+}
+
+.mobile-explorer-item.is-insert-below {
+	box-shadow: inset 0 -2px 0 0 var(--interactive-accent);
 }
 
 /* Folder icon */
@@ -1012,87 +1022,43 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	height: 14px;
 }
 
-/* Sort and view popup from the header's sort button (#16, 1.0.78).
- * A body-level box placed from the button's rectangle in sortPanel.ts (no
- * HTML popover API, same as the drag ghost). Each row is one criterion or
- * setting; the two directions or the choices sit side by side, so the box
- * stays short enough for a phone. It scrolls if the screen is still shorter. */
+/* Sort and view menu from the header's sort button (1.0.90). Our own flat
+ * dark menu, 280px wide, placed from the button's rectangle in sortPanel.ts
+ * (body-level box, no popover API). Theme variables only; logical properties
+ * so it mirrors for RTL. Rows are about 40px. Labels stay on one line. */
 .mobile-explorer-sort-panel {
 	position: fixed;
 	z-index: var(--layer-menu);
 	box-sizing: border-box;
-	width: min(340px, calc(100vw - 16px));
+	width: min(280px, calc(100vw - 16px));
 	overflow-y: auto;
-	padding: 6px;
+	padding: 4px;
 	border-radius: var(--radius-m);
 	border: 1px solid var(--background-modifier-border);
-	background-color: var(--background-primary);
+	background-color: var(--background-secondary);
 	box-shadow: var(--shadow-s);
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);
 }
 
-.mobile-explorer-sort-row {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	padding: 2px 0;
-}
-
-.mobile-explorer-sort-label {
-	flex: 0 0 96px;
-	min-width: 0;
-	padding: 0 4px;
+.mobile-explorer-sort-heading {
+	padding: 8px 10px 4px;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
-	line-height: 1.25;
-}
-
-.mobile-explorer-sort-seg {
-	display: flex;
-	flex: 1 1 auto;
-	min-width: 0;
-	gap: 4px;
-}
-
-.mobile-explorer-sort-seg.is-equal > .mobile-explorer-sort-btn {
-	flex: 1 1 0;
-}
-
-.mobile-explorer-sort-btn {
-	box-sizing: border-box;
-	min-height: 40px;
-	min-width: 0;
-	margin: 0;
-	padding: 4px 6px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-s);
-	background-color: var(--background-secondary);
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
 	line-height: 1.2;
-	white-space: normal;
-	overflow-wrap: anywhere;
-	cursor: pointer;
-}
-
-.mobile-explorer-sort-btn:hover {
-	background-color: var(--background-modifier-hover);
-}
-
-.mobile-explorer-sort-btn.is-active {
-	background-color: var(--interactive-accent);
-	border-color: var(--interactive-accent);
-	color: var(--text-on-accent);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .mobile-explorer-sort-sep {
 	height: 1px;
-	margin: 4px 2px;
+	margin: 4px 6px;
 	background-color: var(--background-modifier-border);
 }
 
-.mobile-explorer-sort-toggle {
+/* One row of the menu: check at the start, label, then the meaning. */
+.mobile-explorer-sort-item {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -1100,7 +1066,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	width: 100%;
 	min-height: 40px;
 	margin: 0;
-	padding: 4px 8px;
+	padding: 4px 10px;
 	border: none;
 	border-radius: var(--radius-s);
 	background: transparent;
@@ -1110,29 +1076,152 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	cursor: pointer;
 }
 
-.mobile-explorer-sort-toggle:hover {
+.mobile-explorer-sort-item:hover {
 	background-color: var(--background-modifier-hover);
 }
 
-.mobile-explorer-sort-toggle-icon,
 .mobile-explorer-sort-check {
 	display: flex;
-	flex: 0 0 auto;
+	flex: 0 0 16px;
+	width: 16px;
+	height: 16px;
+	color: var(--interactive-accent);
 }
 
-.mobile-explorer-sort-toggle-icon svg,
 .mobile-explorer-sort-check svg {
 	width: 16px;
 	height: 16px;
 }
 
-.mobile-explorer-sort-toggle-text {
+.mobile-explorer-sort-item-text {
 	flex: 1 1 auto;
 	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
-.mobile-explorer-sort-check {
+/* The active direction: an arrow and its meaning, at the end of the row. */
+.mobile-explorer-sort-meaning {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	margin-inline-start: 4px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+
+.mobile-explorer-sort-meaning-icon {
+	display: flex;
+	flex: 0 0 auto;
+}
+
+.mobile-explorer-sort-meaning-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+.mobile-explorer-sort-meaning-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* The two view buttons: icon above a one-line label. */
+.mobile-explorer-sort-views {
+	display: flex;
+	gap: 6px;
+	padding: 2px 6px 4px;
+}
+
+.mobile-explorer-sort-view {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	box-sizing: border-box;
+	min-width: 0;
+	min-height: 52px;
+	margin: 0;
+	padding: 4px 6px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background-color: var(--background-primary);
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.mobile-explorer-sort-view:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.mobile-explorer-sort-view.is-active {
+	border-color: var(--interactive-accent);
 	color: var(--interactive-accent);
+}
+
+.mobile-explorer-sort-view-icon {
+	display: flex;
+}
+
+.mobile-explorer-sort-view-icon svg {
+	width: 20px;
+	height: 20px;
+}
+
+.mobile-explorer-sort-view-text {
+	max-width: 100%;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-size: var(--font-ui-smaller);
+	line-height: 1.2;
+}
+
+/* Columns: a label and a compact segmented row of 2 to 5. */
+.mobile-explorer-sort-columns {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 2px 10px 4px;
+}
+
+.mobile-explorer-sort-columns-label {
+	flex: 0 0 auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+
+.mobile-explorer-sort-seg {
+	display: flex;
+	flex: 1 1 auto;
+	justify-content: flex-end;
+	min-width: 0;
+	gap: 4px;
+}
+
+.mobile-explorer-sort-seg-btn {
+	box-sizing: border-box;
+	min-width: 36px;
+	min-height: 32px;
+	margin: 0;
+	padding: 2px 6px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+
+.mobile-explorer-sort-seg-btn.is-active {
+	background-color: var(--interactive-accent);
+	border-color: var(--interactive-accent);
+	color: var(--text-on-accent);
 }
 
 /* 1.0.80 (#16): the selection bar stays during a drag. Its left block is
@@ -1169,15 +1258,52 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	left: auto;
 	right: 0;
 }
-.mobile-explorer-edge-strip.is-drop-target {
-	background: var(--background-modifier-hover);
-	box-shadow: inset -2px 0 0 var(--interactive-accent);
-}
-.mobile-explorer-edge-strip.is-rtl.is-drop-target {
-	box-shadow: inset 2px 0 0 var(--interactive-accent);
-}
+/* The edge band shows no highlight (1.0.90): the long full-height purple bar
+   was rejected by the member, never bring it back. */
 
 /* A list kept hidden while a drag that started on it is still running (1.0.81). */
 .mobile-explorer-list.is-parked {
 	display: none;
+}
+
+/* Play badge on video thumbnails (1.0.90, #G): a small dark circle with a
+   white triangle in the top-end corner. The triangle points right in both
+   directions, as a play button does; the corner uses logical properties. */
+.mobile-explorer-video-badge {
+	position: absolute;
+	inset-block-start: 4px;
+	inset-inline-end: 4px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background-color: rgba(0, 0, 0, 0.55);
+	pointer-events: none;
+}
+
+.mobile-explorer-video-badge::after {
+	content: "";
+	width: 6px;
+	height: 7px;
+	background-color: #fff;
+	clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+/* The list slot is smaller: a smaller badge in the same corner. */
+.mobile-explorer-item-icon.has-video-badge {
+	position: relative;
+}
+
+.mobile-explorer-item-icon > .mobile-explorer-video-badge {
+	inset-block-start: 1px;
+	inset-inline-end: 1px;
+	width: 14px;
+	height: 14px;
+}
+
+.mobile-explorer-item-icon > .mobile-explorer-video-badge::after {
+	width: 4px;
+	height: 5px;
 }
