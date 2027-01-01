@@ -19,6 +19,7 @@ import { manualRankFor, placeMoved } from "./manualOrder";
 import { calendarDaysAgo, startOfDay } from "./dates";
 import { SortPanel, type SortPanelActions, type SortPanelState } from "./sortPanel";
 import { isShownFile } from "./filters";
+import { folderNotePath, isFolderNoteName, moveFolderNoteFirst } from "./folderNotes";
 import { matchesSearch, parseSearch, searchUsesTags } from "./searchFilter";
 import { canMoveInto, type DragSource } from "./dropTarget";
 import { newNoteContent } from "./newFile";
@@ -2848,6 +2849,7 @@ export class MobileExplorerView extends ItemView {
 		}
 
 		this.renderPinMarker(item, folder.path);
+		this.renderFolderNoteMarker(item, folder);
 		const chevron = item.createDiv("mobile-explorer-item-chevron");
 		setIcon(chevron, "chevron-right");
 
@@ -3425,6 +3427,7 @@ export class MobileExplorerView extends ItemView {
 				.setSection("action")
 				.onClick(() => void this.plugin.setPinned(folder.path, !pinned))
 		);
+		this.addFolderNoteMenuItem(menu, folder);
 		if (!has("Duplicate")) {
 			menu.addItem((item) =>
 				item
@@ -4578,6 +4581,69 @@ export class MobileExplorerView extends ItemView {
 				size: sizeOf(file),
 			}));
 		const above = !!this.plugin.settings.pinnedAboveFolders;
-		return sortEntries(entries, order, this.plugin.pinnedSet(), above, manualRank).map((e) => e.file);
+		const sorted = sortEntries(entries, order, this.plugin.pinnedSet(), above, manualRank).map((e) => e.file);
+		// Folder notes (#9): the folder's own note is listed first, above pins.
+		if (!this.plugin.settings.folderNotes || folder.isRoot()) return sorted;
+		return moveFolderNoteFirst(sorted, (file) =>
+			file instanceof TFile && isFolderNoteName(file.basename, file.extension, folder.name)
+		);
+	}
+
+	/** The folder's note (#9), or null when the feature is off, the folder is the root, or there is none. */
+	private folderNoteFile(folder: TFolder): TFile | null {
+		if (!this.plugin.settings.folderNotes || folder.isRoot()) return null;
+		const file = this.app.vault.getAbstractFileByPath(folderNotePath(folder.path, folder.name));
+		return file instanceof TFile ? file : null;
+	}
+
+	/**
+	 * Folder notes (#9): a small marker on the folder row that opens the folder's
+	 * note. While the list is in select mode the tap goes to the row instead.
+	 */
+	private renderFolderNoteMarker(item: HTMLElement, folder: TFolder) {
+		if (!this.folderNoteFile(folder)) return;
+		const marker = item.createDiv("mobile-explorer-item-folder-note");
+		setIcon(marker, "file-text");
+		marker.setAttr("aria-label", "Open folder note");
+		marker.addEventListener("click", (e) => {
+			if (this.selectionMode || this.selectedPaths.size > 0) return;
+			e.stopPropagation();
+			const note = this.folderNoteFile(folder);
+			if (note) this.openFile(note);
+			else this.debouncedRefresh();
+		});
+	}
+
+	/** Folder menu entries for the folder note (#9): open it, or create it when missing. */
+	private addFolderNoteMenuItem(menu: Menu, folder: TFolder) {
+		if (!this.plugin.settings.folderNotes || folder.isRoot()) return;
+		const note = this.folderNoteFile(folder);
+		menu.addItem((item) =>
+			item
+				.setTitle(note ? "Open folder note" : "Create folder note")
+				.setIcon("file-text")
+				.setSection("action")
+				.onClick(() => {
+					if (note) this.openFile(note);
+					else void this.createFolderNote(folder);
+				})
+		);
+	}
+
+	/** Creates an empty note named like the folder. Never overwrites: an existing item stops it. */
+	private async createFolderNote(folder: TFolder) {
+		const path = folderNotePath(folder.path, folder.name);
+		if (this.app.vault.getAbstractFileByPath(path)) {
+			new Notice("A folder note already exists");
+			this.debouncedRefresh();
+			return;
+		}
+		try {
+			const created = await this.app.vault.create(path, "");
+			this.debouncedRefresh();
+			this.openFile(created);
+		} catch {
+			new Notice("Could not create the folder note");
+		}
 	}
 }

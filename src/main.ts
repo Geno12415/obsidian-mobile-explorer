@@ -75,6 +75,10 @@ interface MobileExplorerSettings {
 	// explorer's "Auto-reveal active file". Off by default so nothing
 	// changes for existing users.
 	autoReveal: boolean;
+	// Folder notes (#9): a note named like its folder (Projects/Projects.md) is
+	// listed first inside that folder, and the folder row gets a marker that
+	// opens it. Tapping the folder still goes in. Off by default.
+	folderNotes: boolean;
 	// Show the Recents entry at the top of the home folder.
 	showRecents: boolean;
 	// Hide attachments and non-Markdown files in the list (#3). Off by default.
@@ -138,6 +142,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	manualOrder: {},
 	sortOrder: "alphabetical",
 	autoReveal: false,
+	folderNotes: false,
 	showRecents: true,
 	hideAttachments: false,
 	counterMode: "current",
@@ -529,6 +534,8 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.counterMode !== "hidden"
 		)
 			this.settings.counterMode = "current";
+		if (typeof this.settings.folderNotes !== "boolean")
+			this.settings.folderNotes = false;
 		if (typeof this.settings.pinnedAboveFolders !== "boolean")
 			this.settings.pinnedAboveFolders = false;
 		if (typeof this.settings.showFileSize !== "boolean")
@@ -670,6 +677,12 @@ export default class MobileExplorerPlugin extends Plugin {
 		const next = normalizeGridColumns(columns);
 		if (next === this.settings.gridColumns) return;
 		this.settings.gridColumns = next;
+		await this.saveData(this.settings);
+		for (const view of this.getViews()) view.onSettingsChanged();
+	}
+
+	async setFolderNotes(on: boolean) {
+		this.settings.folderNotes = on;
 		await this.saveData(this.settings);
 		for (const view of this.getViews()) view.onSettingsChanged();
 	}
@@ -842,6 +855,17 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 				toggle
 					.setValue(this.plugin.settings.autoReveal)
 					.onChange((value) => void this.plugin.setAutoReveal(value))
+			);
+
+		new Setting(containerEl)
+			.setName("Folder notes")
+			.setDesc(
+				"A note with the same name as its folder is listed first inside that folder. The folder row shows a small marker that opens it. Tapping the folder still opens the folder. Off by default."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.folderNotes)
+					.onChange((value) => void this.plugin.setFolderNotes(value))
 			);
 
 		new Setting(containerEl)

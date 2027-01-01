@@ -108,6 +108,13 @@ export class Vault extends Events {
 		move(file, dir + newName);
 		this.trigger("rename", file, oldPath);
 	}
+	/** Like the app: refuses to overwrite, and creates the file in the vault. */
+	async create(path: string, data: string) {
+		if (this.getAbstractFileByPath(path)) throw new Error("exists");
+		const file = this.add(path) as TFile;
+		this.files.set(path, data);
+		return file;
+	}
 	async copy(file: TFile, path: string) {
 		if (this.getAbstractFileByPath(path)) throw new Error("exists");
 		if (path.startsWith("/")) throw new Error("bad path");
