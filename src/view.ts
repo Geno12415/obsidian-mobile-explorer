@@ -2781,6 +2781,7 @@ export class MobileExplorerView extends ItemView {
 		}
 		this.setupDragSource(item, file);
 		this.bindFileClick(item, file);
+		this.makeGridCellKeyboardOpen(item);
 		this.addContextMenu(item, file, true, true);
 		return item;
 	}
@@ -2984,6 +2985,21 @@ export class MobileExplorerView extends ItemView {
 	 * A folder as a tile in the full Grid (#43). Same tap, selection, drag,
 	 * drop and menu as the folder row; only the look differs.
 	 */
+	/**
+	 * A grid cell can be reached with Tab and opened with Enter or Space (#55).
+	 * It runs the same click as a tap, so selection and opening stay one path.
+	 */
+	private makeGridCellKeyboardOpen(item: HTMLElement) {
+		item.tabIndex = 0;
+		item.setAttribute("role", "button");
+		item.addEventListener("keydown", (e) => {
+			if (e.target !== item) return;
+			if (e.key !== "Enter" && e.key !== " ") return;
+			e.preventDefault();
+			item.click();
+		});
+	}
+
 	private renderFolderTile(container: HTMLElement, folder: TFolder): HTMLElement {
 		const item = container.createDiv({
 			cls: "mobile-explorer-grid-item is-folder",
@@ -2997,6 +3013,7 @@ export class MobileExplorerView extends ItemView {
 			setTooltip(item, folder.name, { placement: "top" });
 		}
 		this.bindFolderItem(item, folder);
+		this.makeGridCellKeyboardOpen(item);
 		return item;
 	}
 

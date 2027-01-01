@@ -977,3 +977,109 @@ describe("Full Grid search results as tiles (#52)", () => {
 	});
 });
 
+
+describe("Full Grid big folders and keyboard (#54, #55)", () => {
+	it("draws a big folder in chunks, and ends with every tile (#54)", async () => {
+		for (let i = 0; i < 130; i++) vault.add(`Big/f${i}.md`);
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		view.enterFolder(byPath("Big"));
+		// The first screens are there at once; the rest comes a chunk at a time.
+		const early = view.contentEl.querySelectorAll(".mobile-explorer-grid-item").length;
+		expect(early).toBeGreaterThan(0);
+		expect(early).toBeLessThan(130);
+		await tick();
+		expect(view.contentEl.querySelectorAll(".mobile-explorer-grid-item")).toHaveLength(130);
+		expect(view.itemEls.size).toBe(130);
+	});
+
+	it("stops the chunks of a grid that was drawn over by another folder (#54)", async () => {
+		for (let i = 0; i < 130; i++) vault.add(`Big/f${i}.md`);
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		view.setFolder(byPath("Big"));
+		// The list is drawn over before the chunks are done.
+		view.setFolder(byPath("A"));
+		await tick();
+		const names = [...view.contentEl.querySelectorAll(".mobile-explorer-grid-name")].map(
+			(el: any) => el.textContent
+		);
+		expect(names.some((n: string) => n.startsWith("f"))).toBe(false);
+		expect(names).toEqual(expect.arrayContaining(["secret1", "secret2", "Sub"]));
+		// The old grid must not write its tiles into the live list's map.
+		expect([...view.itemEls.keys()].some((p: string) => p.startsWith("Big/"))).toBe(false);
+		expect(view.pendingGridPaths.size).toBe(0);
+	});
+
+	it("keeps a selected tile that is still waiting for its chunk (#54)", async () => {
+		for (let i = 0; i < 130; i++) vault.add(`Big/f${i}.md`);
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		view.enterFolder(byPath("Big"));
+		view.selectedPaths.add("Big/f120.md");
+		view.syncSelection();
+		expect(view.selectedPaths.has("Big/f120.md")).toBe(true);
+		await tick();
+		const tile = [...view.contentEl.querySelectorAll(".mobile-explorer-grid-item")].find(
+			(el: any) => el.querySelector(".mobile-explorer-grid-name")?.textContent === "f120"
+		) as HTMLElement;
+		expect(tile.classList.contains("is-selected")).toBe(true);
+	});
+
+	it("opens a file tile with Enter, and a folder tile with Space (#55)", async () => {
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		const openSpy = vi.spyOn(view, "openFile");
+		await enter("A");
+		const file = [...view.contentEl.querySelectorAll(".mobile-explorer-grid-item")].find(
+			(el: any) => el.querySelector(".mobile-explorer-grid-name")?.textContent === "secret1"
+		) as HTMLElement;
+		expect(file.tabIndex).toBe(0);
+		expect(file.getAttribute("role")).toBe("button");
+		file.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+		expect(openSpy).toHaveBeenCalledWith(expect.objectContaining({ path: "A/secret1.md" }));
+
+		await enter("/");
+		const folder = [...view.contentEl.querySelectorAll(".mobile-explorer-grid-item")].find(
+			(el: any) => el.querySelector(".mobile-explorer-grid-name")?.textContent === "A"
+		) as HTMLElement;
+		folder.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+		await tick();
+		expect(view.currentFolder.path).toBe("A");
+	});
+
+	it("ignores other keys on a grid cell (#55)", async () => {
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		const openSpy = vi.spyOn(view, "openFile");
+		await enter("A");
+		const file = view.contentEl.querySelector(".mobile-explorer-grid-item") as HTMLElement;
+		file.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }));
+		expect(openSpy).not.toHaveBeenCalled();
+	});
+
+	it("swipes back from a folder shown as tiles (#55)", async () => {
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		await enter("A");
+		await swipeBack();
+		expect(view.currentFolder.path).toBe("/");
+	});
+
+	it("uses logical edges for the check mark and pin in tiles (#55)", async () => {
+		const { readFileSync } = await import("node:fs");
+		const { resolve } = await import("node:path");
+		const css = readFileSync(resolve(__dirname, "../styles.css"), "utf8");
+		const rule = (selector: string) => {
+			const start = css.indexOf(`${selector} {`);
+			expect(start).toBeGreaterThan(-1);
+			return css.slice(start, css.indexOf("}", start));
+		};
+		expect(rule(".mobile-explorer-grid-check")).toContain("inset-inline-start: 4px");
+		expect(rule(".mobile-explorer-grid-check")).not.toMatch(/\bleft:/);
+		expect(rule(".mobile-explorer-grid-item > .mobile-explorer-item-pin")).toContain(
+			"inset-inline-end: 4px"
+		);
+		expect(rule(".mobile-explorer-grid-item > .mobile-explorer-item-pin")).not.toMatch(/\bright:/);
+	});
+});
