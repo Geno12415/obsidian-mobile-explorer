@@ -54,6 +54,7 @@ import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import { isVideoBadgeExtension, mediaThumbKind } from "./mediaThumb";
 import { loadVideoDuration, peekVideoDuration } from "./videoDuration";
 import { titleLinesClass, titleLinesFor } from "./titleLines";
+import { DISPLAY_SIZE_CLASSES, displaySizeClass } from "./displaySize";
 import {
 	GHOST_TILE_PX,
 	ghostPlan,
@@ -305,6 +306,7 @@ export class MobileExplorerView extends ItemView {
 		const el = this.contentEl;
 		el.empty();
 		el.addClass("mobile-explorer-container");
+		this.syncDisplaySize();
 
 		this.headerEl = el.createDiv("mobile-explorer-header");
 		this.wrapperEl = el.createDiv("mobile-explorer-wrapper");
@@ -2457,7 +2459,14 @@ export class MobileExplorerView extends ItemView {
 		);
 	}
 
+	/** Puts the Display size class (#28) on the view root. Rows read it from CSS. */
+	private syncDisplaySize() {
+		this.contentEl.removeClass(...DISPLAY_SIZE_CLASSES);
+		this.contentEl.addClass(displaySizeClass(this.plugin.settings.displaySize));
+	}
+
 	private renderList(restorePath?: string) {
+		this.syncDisplaySize();
 		if (this.showingRecents) {
 			this.itemEls.clear();
 			this.renderRecentsInto(this.listEl);

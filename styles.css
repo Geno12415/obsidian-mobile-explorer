@@ -219,8 +219,8 @@
 .mobile-explorer-item {
 	display: flex;
 	align-items: center;
-	padding: 12px 16px;
-	min-height: 44px;
+	padding: calc(12px * var(--mx-scale, 1)) 16px;
+	min-height: calc(44px * var(--mx-scale, 1));
 	box-sizing: border-box;
 	-webkit-tap-highlight-color: transparent;
 }
@@ -400,16 +400,16 @@ body.is-mobile .mobile-explorer-item {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 32px;
-	height: 32px;
-	margin-right: 12px;
+	width: calc(32px * var(--mx-scale, 1));
+	height: calc(32px * var(--mx-scale, 1));
+	margin-inline-end: calc(12px * var(--mx-scale, 1));
 	flex-shrink: 0;
 	color: var(--interactive-accent);
 }
 
 .mobile-explorer-item.is-folder .mobile-explorer-item-icon svg {
-	width: 22px;
-	height: 22px;
+	width: calc(22px * var(--mx-scale, 1));
+	height: calc(22px * var(--mx-scale, 1));
 }
 
 /* File items have no icon */
@@ -431,7 +431,7 @@ body.is-mobile .mobile-explorer-item {
 }
 
 .mobile-explorer-item-name {
-	font-size: var(--mx-row-title-size);
+	font-size: calc(var(--mx-row-title-size) * var(--mx-scale, 1));
 	color: var(--text-normal);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -486,7 +486,7 @@ body:not(.is-mobile) .mobile-explorer-item-type-label {
 }
 
 .mobile-explorer-item-meta {
-	font-size: 13px;
+	font-size: calc(13px * var(--mx-scale, 1));
 	color: var(--text-faint);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -632,8 +632,8 @@ body:not(.is-mobile) .mobile-explorer-section-card {
 }
 
 body:not(.is-mobile) .mobile-explorer-item {
-	padding: 4px 10px;
-	min-height: 26px;
+	padding: calc(4px * var(--mx-scale, 1)) 10px;
+	min-height: calc(26px * var(--mx-scale, 1));
 }
 
 body:not(.is-mobile) .mobile-explorer-item:hover {
@@ -662,7 +662,7 @@ body:not(.is-mobile) .mobile-explorer-drag-ghost {
 }
 
 body:not(.is-mobile) .mobile-explorer-item-meta {
-	font-size: 11px;
+	font-size: calc(11px * var(--mx-scale, 1));
 }
 
 body:not(.is-mobile) .mobile-explorer-item-count {
@@ -791,7 +791,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	align-items: flex-start;
 }
 .mobile-explorer-item-preview {
-	font-size: 13px;
+	font-size: calc(13px * var(--mx-scale, 1));
 	color: var(--text-muted);
 	line-height: 1.35;
 	margin-top: 2px;
@@ -805,7 +805,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	text-align: start;
 }
 .mobile-explorer-item-preview-meta {
-	font-size: 12px;
+	font-size: calc(12px * var(--mx-scale, 1));
 	color: var(--text-faint);
 	line-height: 1.3;
 	margin-top: 2px;
@@ -856,8 +856,8 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
    pointer-events none keeps drag, long-press and selection on the row. */
 .mobile-explorer-item-thumbs {
 	display: grid;
-	grid-template-columns: repeat(2, 36px);
-	grid-auto-rows: 36px;
+	grid-template-columns: repeat(2, calc(36px * var(--mx-scale, 1)));
+	grid-auto-rows: calc(36px * var(--mx-scale, 1));
 	gap: 3px;
 	float: right;
 	margin-inline-start: 10px;
@@ -875,12 +875,12 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	}
 }
 .mobile-explorer-item-thumbs-1 {
-	grid-template-columns: 36px;
+	grid-template-columns: calc(36px * var(--mx-scale, 1));
 }
 .mobile-explorer-item-thumb {
 	display: block;
-	width: 36px;
-	height: 36px;
+	width: calc(36px * var(--mx-scale, 1));
+	height: calc(36px * var(--mx-scale, 1));
 	object-fit: cover;
 	border-radius: 6px;
 	background: var(--background-secondary);
@@ -904,17 +904,37 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 /* Image files in the list: thumbnail in the icon slot (#1). */
 .mobile-explorer-item.is-file.has-image-thumb .mobile-explorer-item-icon {
 	display: flex;
-	width: 36px;
-	height: 36px;
-	margin-right: 12px;
+	width: calc(36px * var(--mx-scale, 1));
+	height: calc(36px * var(--mx-scale, 1));
+	margin-inline-end: calc(12px * var(--mx-scale, 1));
 	flex-shrink: 0;
 }
 .mobile-explorer-item-image-thumb {
-	width: 36px;
-	height: 36px;
+	width: calc(36px * var(--mx-scale, 1));
+	height: calc(36px * var(--mx-scale, 1));
 	object-fit: cover;
 	border-radius: 6px;
 	background: var(--background-secondary);
+}
+
+/* --- Display size (#28) ---
+   One scale for the list rows, set by a class on the view root (displaySize.ts).
+   Default is 1, so the look is unchanged. The rules above multiply their row
+   sizes by --mx-scale. The header, menus and the grid cell size do not use it. */
+.mobile-explorer-container {
+	--mx-scale: 1;
+}
+.mobile-explorer-container.mobile-explorer-size-1 {
+	--mx-scale: 0.8;
+}
+.mobile-explorer-container.mobile-explorer-size-2 {
+	--mx-scale: 0.9;
+}
+.mobile-explorer-container.mobile-explorer-size-4 {
+	--mx-scale: 1.15;
+}
+.mobile-explorer-container.mobile-explorer-size-5 {
+	--mx-scale: 1.3;
 }
 
 /* --- List + image grid (#16) --- */

@@ -444,3 +444,22 @@ describe("New note opens with the keyboard (#33)", () => {
 		await tick();
 	});
 });
+
+describe("Display size (#28)", () => {
+	it("puts the chosen size class on the view, and moves it when the size changes", async () => {
+		expect(view.contentEl.classList.contains("mobile-explorer-size-3")).toBe(true);
+		settings.displaySize = 5;
+		view.onSettingsChanged();
+		await tick();
+		expect(view.contentEl.classList.contains("mobile-explorer-size-5")).toBe(true);
+		expect(view.contentEl.classList.contains("mobile-explorer-size-3")).toBe(false);
+	});
+
+	it("keeps the same rows and names at every size", async () => {
+		const before = names();
+		settings.displaySize = 1;
+		view.onSettingsChanged();
+		await tick();
+		expect(names()).toEqual(before);
+	});
+});

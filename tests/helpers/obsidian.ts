@@ -291,6 +291,10 @@ export class Setting {
 		cb(inert());
 		return this;
 	}
+	addSlider(cb: (c: any) => void) {
+		cb(inert());
+		return this;
+	}
 }
 export class PluginSettingTab {
 	containerEl = document.createElement("div");

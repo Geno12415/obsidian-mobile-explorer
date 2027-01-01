@@ -22,6 +22,7 @@ import { clearNotePreviewCache } from "./previewCache";
 import { clearMediaThumbCache } from "./mediaThumbLoader";
 import { clampPreviewLines, clampThumbnailMax } from "./preview";
 import { TITLE_LINES_DEFAULT, clampTitleLines } from "./titleLines";
+import { DISPLAY_SIZE_DEFAULT, clampDisplaySize, displaySizeStep } from "./displaySize";
 import {
 	compareNames,
 	isPathAtOrUnder,
@@ -106,6 +107,8 @@ interface MobileExplorerSettings {
 	notePreviewLines: number;
 	// Lines of a file name per list row, 1 to 3 (#42). 1 is today's one-line look.
 	titleLines: number;
+	/** Display size of the list rows, 1 (smallest) to 5 (largest), #28. */
+	displaySize: number;
 	// Which thumbnails load (#26, #16): 1 = images and video, 2 = plus PDF,
 	// 3 = off. Used by the list rows and the image grid alike.
 	thumbnailLevel: ThumbnailLevel;
@@ -149,6 +152,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	previewPropertyKey: "",
 	notePreviewLines: 2,
 	titleLines: TITLE_LINES_DEFAULT,
+	displaySize: DISPLAY_SIZE_DEFAULT,
 	thumbnailLevel: DEFAULT_THUMBNAIL_LEVEL,
 	viewMode: DEFAULT_VIEW_MODE,
 	gridColumns: DEFAULT_GRID_COLUMNS,
@@ -543,6 +547,7 @@ export default class MobileExplorerPlugin extends Plugin {
 			this.settings.previewPropertyKey = "";
 		this.settings.notePreviewLines = clampPreviewLines(this.settings.notePreviewLines);
 		this.settings.titleLines = clampTitleLines(this.settings.titleLines);
+		this.settings.displaySize = clampDisplaySize(this.settings.displaySize);
 		this.settings.notePreviewThumbnailMax = clampThumbnailMax(this.settings.notePreviewThumbnailMax);
 		this.settings.thumbnailLevel = normalizeThumbnailLevel(this.settings.thumbnailLevel);
 		this.settings.viewMode = normalizeViewMode(this.settings.viewMode);
@@ -881,6 +886,22 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					.setValue(String(clampTitleLines(this.plugin.settings.titleLines)))
 					.onChange(async (value) => {
 						this.plugin.settings.titleLines = clampTitleLines(Number(value));
+						await this.plugin.saveSettings();
+					})
+			);
+
+		// Display size (#28): one slider, five named steps. The name is shown under it.
+		const displaySetting = new Setting(containerEl)
+			.setName("Display size")
+			.setDesc(displaySizeStep(this.plugin.settings.displaySize).name)
+			.addSlider((slider) =>
+				slider
+					.setLimits(1, 5, 1)
+					.setValue(clampDisplaySize(this.plugin.settings.displaySize))
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.displaySize = clampDisplaySize(value);
+						displaySetting.setDesc(displaySizeStep(value).name);
 						await this.plugin.saveSettings();
 					})
 			);
