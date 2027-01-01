@@ -2,6 +2,8 @@
 
 Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST read and follow this file first. Part 0 is specific to this project and wins over the generic Parts 1-6 when they conflict.
 
+**Start with `docs/HANDOFF.md`** for the full picture (workflow, owner decisions with message references, status, open questions, pitfalls). `docs/README.md` stays the detailed project log and issue table.
+
 ---
 
 ## 0. Project rules (from the owner, non-negotiable)
