@@ -186,3 +186,38 @@ function stackPose(index: number): GhostPose {
 	const pose = GHOST_STACK_POSES[index] ?? GHOST_STACK_POSES[0];
 	return { ...pose };
 }
+
+/**
+ * Top-left of a grid ghost (#48). It is centred on the finger, so it moves
+ * exactly with it, and it is kept inside the viewport at the edges.
+ */
+export function gridGhostPlacement(
+	fingerX: number,
+	fingerY: number,
+	ghostWidthPx: number,
+	ghostHeightPx: number,
+	viewWidthPx: number,
+	viewHeightPx: number,
+	marginPx = 8
+): { left: number; top: number } {
+	const fit = (center: number, size: number, view: number) => {
+		const max = Math.max(marginPx, view - size - marginPx);
+		return Math.min(Math.max(center - size / 2, marginPx), max);
+	};
+	return {
+		left: fit(fingerX, ghostWidthPx, viewWidthPx),
+		top: fit(fingerY, ghostHeightPx, viewHeightPx),
+	};
+}
+
+/**
+ * Whether a release on a grid tile lands after it in reading order (#48):
+ * the right half in a left-to-right view, the left half in RTL.
+ */
+export function tileInsertAfter(
+	fingerX: number,
+	tileCenterX: number,
+	rtl: boolean
+): boolean {
+	return rtl ? fingerX < tileCenterX : fingerX >= tileCenterX;
+}

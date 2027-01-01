@@ -987,6 +987,28 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	opacity: 0.4;
 }
 
+/* Drop line for a Grid tile (#48): a thin bar in the gap beside the tile, on its
+   start or end side (logical properties, so RTL works). Nothing over empty space. */
+.mobile-explorer-grid-item.is-insert-start::before,
+.mobile-explorer-grid-item.is-insert-end::after {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	width: 3px;
+	border-radius: 2px;
+	background-color: var(--interactive-accent);
+	pointer-events: none;
+	z-index: 1;
+}
+
+.mobile-explorer-grid-item.is-insert-start::before {
+	inset-inline-start: -4.5px;
+}
+
+.mobile-explorer-grid-item.is-insert-end::after {
+	inset-inline-end: -4.5px;
+}
+
 /* Square box: the height is known before the picture arrives, so rows do not jump. */
 .mobile-explorer-grid-thumb {
 	position: relative;

@@ -65,6 +65,8 @@ import {
 	ghostFitWidthPx,
 	ghostTopPx,
 	ghostTileShowsPicture,
+	gridGhostPlacement,
+	tileInsertAfter,
 	touchDragHoldsScroll,
 } from "./dragGhost";
 import {
@@ -219,6 +221,8 @@ export class MobileExplorerView extends ItemView {
 	// once a transform is applied the measured width can collapse, and
 	// the clamp then pins the box against the wrong edge.
 	private touchGhostWidth = 0;
+	// True while a grid cell or tile is dragged: its ghost is centred on the finger (#48).
+	private touchGhostGrid = false;
 	private touchGhostHeight = 0;
 	// Picture edge of the grid being shown, so a grid drag ghost can reuse
 	// the pictures already cached at that size (#16).
@@ -630,6 +634,9 @@ export class MobileExplorerView extends ItemView {
 		this.listEl
 			.querySelectorAll<HTMLElement>(".is-insert-above, .is-insert-below")
 			.forEach((el) => el.removeClass("is-insert-above", "is-insert-below"));
+		this.listEl
+			.querySelectorAll<HTMLElement>(".is-insert-start, .is-insert-end")
+			.forEach((el) => el.removeClass("is-insert-start", "is-insert-end"));
 	}
 
 	/**
@@ -643,6 +650,23 @@ export class MobileExplorerView extends ItemView {
 		this.clearInsertLine();
 		if (this.activeDropEl !== this.wrapperEl) return;
 		const node = this.viewDoc().elementFromPoint(x, y);
+		// A file tile in the Grid (#48): the line on its start or end side, as tall as the tile.
+		// Only when a release reorders (Manual order); empty space and folder
+		// tiles (which take the drop themselves) show nothing.
+		const tile = node?.closest<HTMLElement>(".mobile-explorer-grid-item.is-file");
+		if (tile && this.listEl.contains(tile)) {
+			if (!this.canReorderDragged()) return;
+			const rect = tile.getBoundingClientRect();
+			const after = tileInsertAfter(x, rect.left + rect.width / 2, this.isRtl());
+			tile.addClass(after ? "is-insert-end" : "is-insert-start");
+			for (const [path, el] of this.itemEls) {
+				if (el === tile) {
+					this.insertDrop = { path, after };
+					break;
+				}
+			}
+			return;
+		}
 		const row = node?.closest<HTMLElement>(".mobile-explorer-item");
 		if (!row || !this.listEl.contains(row)) return;
 		const rect = row.getBoundingClientRect();
@@ -4007,6 +4031,7 @@ export class MobileExplorerView extends ItemView {
 
 	private beginTouchDrag(file: TAbstractFile, fromGrid = false) {
 		const paths = this.beginDrag(file);
+		this.touchGhostGrid = fromGrid;
 		// A grid cell (#16) shows its picture, or a stack of pictures for a
 		// selection. Rows keep the text ghost below.
 		if (fromGrid) {
@@ -4169,10 +4194,17 @@ export class MobileExplorerView extends ItemView {
 				: null;
 			const headerBottom = buttonRow ? buttonRow.getBoundingClientRect().bottom : 0;
 			const top = ghostTopPx(y, gh, headerBottom, vh, 16, margin);
-			ghost.setCssStyles({
-				left: `${left}px`,
-				top: `${top}px`,
-			});
+			// A grid ghost (#48) is centred on the finger, not above it, so it
+			// moves exactly with the finger. Rows keep the placement above.
+			if (this.touchGhostGrid) {
+				const p = gridGhostPlacement(x, y, gw, gh, vw, vh);
+				ghost.setCssStyles({ left: `${p.left}px`, top: `${p.top}px` });
+			} else {
+				ghost.setCssStyles({
+					left: `${left}px`,
+					top: `${top}px`,
+				});
+			}
 		}
 
 		this.lastDragPoint = { x, y };
@@ -4207,6 +4239,7 @@ export class MobileExplorerView extends ItemView {
 		this.touchGhostEl = null;
 		this.touchGhostWidth = 0;
 		this.touchGhostHeight = 0;
+		this.touchGhostGrid = false;
 		this.endDrag();
 	}
 

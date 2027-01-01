@@ -576,6 +576,85 @@ describe("Full Grid tiles: tap, selection, long-press (#47)", () => {
 	});
 });
 
+describe("Full Grid drag and drop (#48)", () => {
+	const place = (el: HTMLElement, left: number, top: number, w: number, h: number) => {
+		el.getBoundingClientRect = () =>
+			({ top, bottom: top + h, left, right: left + w, width: w, height: h }) as DOMRect;
+	};
+	const tileNamed = (name: string) =>
+		[...view.contentEl.querySelectorAll(".mobile-explorer-grid-item")].find(
+			(el: any) => el.querySelector(".mobile-explorer-grid-name")?.textContent === name
+		) as HTMLElement;
+	const insertClasses = () =>
+		[...view.contentEl.querySelectorAll(".is-insert-start, .is-insert-end")].map((el) => el.className);
+
+	beforeEach(async () => {
+		settings.viewMode = "tiles";
+		settings.sortOrder = "manual";
+		view.onSettingsChanged();
+		await enter("A");
+		// Every zone off-screen except the list itself, so the finger is over the list.
+		(view.containerEl as HTMLElement).getBoundingClientRect = () =>
+			({ top: 0, bottom: 600, left: 0, right: 300, width: 300, height: 600 }) as DOMRect;
+		view.contentEl.querySelectorAll("[data-drag-zone]").forEach((el: HTMLElement) => {
+			if (el === view.wrapperEl) return;
+			place(el, -900, -900, 100, 100);
+		});
+		// Clear of the 64 px left-edge strip, which sends a drop to the previous folder.
+		place(tileNamed("secret1"), 100, 0, 100, 100);
+		place(tileNamed("secret2"), 210, 0, 90, 100);
+	});
+
+	// Drags secret2 and holds the finger over the given element at (x, y).
+	function hover(over: HTMLElement, x: number, y: number) {
+		Object.defineProperty(document, "elementFromPoint", { value: () => over, configurable: true });
+		view.beginDrag(byPath("A/secret2.md"));
+		view.lastDragPoint = { x, y };
+		view.syncDropTarget(x, y);
+		view.syncInsertLine(x, y);
+	}
+
+	it("draws a line on the right of a tile when the finger is on its right half", () => {
+		hover(tileNamed("secret1"), 180, 50);
+		expect(tileNamed("secret1").classList.contains("is-insert-end")).toBe(true);
+		expect(tileNamed("secret1").classList.contains("is-insert-start")).toBe(false);
+		expect((view as any).insertDrop).toEqual({ path: "A/secret1.md", after: true });
+		expect(insertClasses()).toHaveLength(1);
+	});
+
+	it("draws a line on the left of a tile when the finger is on its left half", () => {
+		hover(tileNamed("secret1"), 120, 50);
+		expect(tileNamed("secret1").classList.contains("is-insert-start")).toBe(true);
+		expect((view as any).insertDrop).toEqual({ path: "A/secret1.md", after: false });
+		expect(insertClasses()).toHaveLength(1);
+	});
+
+	it("draws no line when a release would not reorder (not Manual order)", () => {
+		settings.sortOrder = "name";
+		hover(tileNamed("secret1"), 180, 50);
+		expect(insertClasses()).toHaveLength(0);
+	});
+
+	it("draws nothing over empty space in the grid", () => {
+		hover(view.contentEl.querySelector(".mobile-explorer-grid") as HTMLElement, 250, 500);
+		expect(insertClasses()).toHaveLength(0);
+	});
+
+	it("a release on the left half of a tile puts the dragged file right before it in Manual order", () => {
+		hover(tileNamed("secret1"), 120, 50);
+		(view as any).dropOnList();
+		const order = Object.values((settings.manualOrder ?? {}) as Record<string, string[]>)[0];
+		expect(order.indexOf("A/secret2.md") + 1).toBe(order.indexOf("A/secret1.md"));
+	});
+
+	it("takes the line off when the drag ends", () => {
+		hover(tileNamed("secret1"), 180, 50);
+		expect(insertClasses()).toHaveLength(1);
+		view.endTouchDrag(false);
+		expect(insertClasses()).toHaveLength(0);
+	});
+});
+
 describe("In-list search (#8)", () => {
 	beforeEach(() => {
 		// Focus only counts for an element that is in the page.

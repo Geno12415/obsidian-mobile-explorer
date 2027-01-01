@@ -16,6 +16,8 @@ import {
 	ghostRowWidthPx,
 	ghostTileShowsPicture,
 	ghostTopPx,
+	gridGhostPlacement,
+	tileInsertAfter,
 	touchDragHoldsScroll,
 } from "../src/dragGhost";
 
@@ -260,5 +262,41 @@ describe("row ghost width from one line (1.0.89)", () => {
 
 	it("a title longer than the cap is capped, then wraps inside", () => {
 		expect(ghostFitWidthPx(500, 360)).toBe(ghostRowCapPx(360));
+	});
+});
+
+describe("grid ghost follows the finger (#48)", () => {
+	it("centres the ghost on the finger", () => {
+		const p = gridGhostPlacement(200, 400, 70, 90, 360, 700);
+		expect(p.left).toBe(200 - 35);
+		expect(p.top).toBe(400 - 45);
+	});
+
+	it("moves by exactly the finger's movement", () => {
+		const a = gridGhostPlacement(200, 400, 70, 90, 360, 700);
+		const b = gridGhostPlacement(230, 420, 70, 90, 360, 700);
+		expect(b.left - a.left).toBe(30);
+		expect(b.top - a.top).toBe(20);
+	});
+
+	it("stays inside the viewport at the left, top, right and bottom", () => {
+		const topLeft = gridGhostPlacement(0, 0, 70, 90, 360, 700);
+		expect(topLeft).toEqual({ left: 8, top: 8 });
+		const bottomRight = gridGhostPlacement(360, 700, 70, 90, 360, 700);
+		expect(bottomRight.left).toBe(360 - 70 - 8);
+		expect(bottomRight.top).toBe(700 - 90 - 8);
+	});
+});
+
+describe("grid tile drop side (#48)", () => {
+	it("left-to-right: the right half means after", () => {
+		expect(tileInsertAfter(109, 100, false)).toBe(true);
+		expect(tileInsertAfter(100, 100, false)).toBe(true);
+		expect(tileInsertAfter(99, 100, false)).toBe(false);
+	});
+
+	it("right-to-left: the left half means after", () => {
+		expect(tileInsertAfter(91, 100, true)).toBe(true);
+		expect(tileInsertAfter(101, 100, true)).toBe(false);
 	});
 });
