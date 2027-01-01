@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	EDGE_MIN_OVERLAP_PX,
+	EDGE_SPRING_DELAY_MS,
 	EDGE_STRIP_PX,
 	EDGE_TOUCH_PX,
 	HIT_SLOP_PX,
@@ -94,6 +95,19 @@ describe("edge strip", () => {
 	const view = box(0, 56, 360, 640);
 	it("is the view's own left edge, from the header down to the bottom", () => {
 		expect(edgeStripRect(view)).toEqual(box(0, 56, EDGE_STRIP_PX, 640));
+	});
+	it("runs the whole height of the view when given the whole view (1.0.90)", () => {
+		// The view's box starts at the top of the header, so the band covers
+		// the header's left part too.
+		const wholeView = box(0, 0, 360, 640);
+		expect(edgeStripRect(wholeView)).toEqual(box(0, 0, EDGE_STRIP_PX, 640));
+		// Any point on the left edge, top to bottom, is in the band.
+		for (const y of [2, 28, 56, 300, 638]) {
+			expect(zoneAt(4, y, [{ zone: "edge", rect: edgeStripRect(wholeView) }])).toBe("edge");
+		}
+	});
+	it("goes up at once when touched: no hover delay (1.0.90)", () => {
+		expect(EDGE_SPRING_DELAY_MS).toBe(0);
 	});
 	it("uses the view's left edge, not the screen's", () => {
 		const offset = box(80, 56, 440, 640);

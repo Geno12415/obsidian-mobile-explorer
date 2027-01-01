@@ -179,7 +179,7 @@ describe("row ghost cap and fit (1.0.88, #16)", () => {
 	});
 });
 
-describe("row ghost top (1.0.88, #16)", () => {
+describe("row ghost top (1.0.88, #16; no flip in 1.0.90)", () => {
 	const h = 40;
 	const headerBottom = 56;
 	const vh = 640;
@@ -188,10 +188,11 @@ describe("row ghost top (1.0.88, #16)", () => {
 		expect(ghostTopPx(300, h, headerBottom, vh)).toBe(300 - h - 16);
 	});
 
-	it("drops below the finger when above would cover the header buttons", () => {
-		// Finger just under the header: above would reach up into the bar.
-		expect(ghostTopPx(70, h, headerBottom, vh)).toBe(70 + 16);
-		expect(ghostTopPx(10, h, headerBottom, vh)).toBe(10 + 16);
+	it("stops at the header's bottom edge instead of flipping below the finger", () => {
+		// Finger just under the header: above would reach up into the bar, so
+		// the ghost stays at the row's bottom edge plus the margin.
+		expect(ghostTopPx(70, h, headerBottom, vh)).toBe(headerBottom + 8);
+		expect(ghostTopPx(10, h, headerBottom, vh)).toBe(headerBottom + 8);
 	});
 
 	it("never goes above the top margin or below the bottom margin", () => {
@@ -200,7 +201,7 @@ describe("row ghost top (1.0.88, #16)", () => {
 	});
 });
 
-describe("row ghost stays above the finger (1.0.89)", () => {
+describe("row ghost follows the finger at one offset (1.0.90)", () => {
 	// Phone numbers from the 1.0.88 screenshot, CSS px: the buttons row ends
 	// at 90, the subtitle line under it ends near 137, a 45 px ghost, and the
 	// first folder row is under a finger at about 189.
@@ -212,24 +213,30 @@ describe("row ghost stays above the finger (1.0.89)", () => {
 		expect(ghostTopPx(189, ghostH, buttonsBottom, viewH)).toBe(189 - ghostH - 16);
 	});
 
-	it("keeps the gap for any finger that would not cover the buttons row", () => {
+	it("keeps the same gap for every finger that does not reach the buttons row", () => {
 		for (const y of [170, 200, 250, 400, 600]) {
 			expect(ghostTopPx(y, ghostH, buttonsBottom, viewH)).toBe(y - ghostH - 16);
 		}
 	});
 
-	it("flips below only when above would reach the buttons row", () => {
-		// Above would end at y - 61. It reaches the row plus the 8 px margin
-		// when y - 61 < 98, so y < 159.
-		expect(ghostTopPx(158, ghostH, buttonsBottom, viewH)).toBe(158 + 16);
+	it("moves in step with the finger across the buttons row: no jump", () => {
+		// One finger pixel never moves the ghost by more than one pixel, so
+		// there is no flip from above to below the finger.
+		for (let y = 60; y < 300; y += 1) {
+			const a = ghostTopPx(y, ghostH, buttonsBottom, viewH);
+			const b = ghostTopPx(y + 1, ghostH, buttonsBottom, viewH);
+			expect(Math.abs(b - a)).toBeLessThanOrEqual(1);
+		}
+		// Where the gap would run into the buttons row, the ghost rests on
+		// the row's bottom margin instead.
+		expect(ghostTopPx(158, ghostH, buttonsBottom, viewH)).toBe(buttonsBottom + 8);
 		expect(ghostTopPx(160, ghostH, buttonsBottom, viewH)).toBe(160 - ghostH - 16);
 	});
 
-	it("does not flip for the subtitle: only the buttons row bottom is passed in", () => {
-		// The 1.0.88 bug passed the whole header bottom (137) here, which
-		// flipped a finger at 189 to 205, under the finger. With the buttons
-		// row bottom (90) the same finger keeps the ghost above it.
-		expect(ghostTopPx(189, ghostH, 137, viewH)).toBe(189 + 16);
+	it("keeps the gap with the buttons row bottom (the subtitle is not passed in)", () => {
+		// The 1.0.88 bug passed the whole header bottom (137) here and pushed
+		// the ghost down. With the buttons row bottom (90) the same finger
+		// keeps the ghost above it.
 		expect(ghostTopPx(189, ghostH, buttonsBottom, viewH)).toBe(128);
 	});
 });

@@ -151,11 +151,13 @@ export function touchDragHoldsScroll(state: "idle" | "pending" | "pressed" | "dr
 }
 
 /**
- * Top of a row ghost, CSS px (1.0.88, #16). Normally the ghost sits `gapPx`
- * above the finger. When that would put it over the header buttons row
- * (1.0.89: pass the bottom of the buttons row only, not the subtitle under
- * it), it sits below the finger instead, so the header buttons stay visible.
- * The result is clamped to the view.
+ * Top of a row ghost, CSS px. The ghost always sits `gapPx` above the finger,
+ * at the same offset whichever way the finger moves (no flip to below the
+ * finger: that flip is what made the ghost jump and look like it lagged).
+ * When that spot would run up into the header buttons row (pass the bottom of
+ * the buttons row only, not the subtitle under it), the ghost stops at the
+ * row's bottom edge instead and stays there. Below that it never goes past
+ * the bottom margin of the view.
  */
 export function ghostTopPx(
 	fingerY: number,
@@ -166,8 +168,9 @@ export function ghostTopPx(
 	marginPx = 8
 ): number {
 	const above = fingerY - ghostHeightPx - gapPx;
-	const wanted = above < headerBottomPx + marginPx ? fingerY + gapPx : above;
-	return Math.max(marginPx, Math.min(wanted, Math.max(marginPx, viewHeightPx - ghostHeightPx - marginPx)));
+	const minTop = Math.max(marginPx, headerBottomPx + marginPx);
+	const maxTop = Math.max(minTop, viewHeightPx - ghostHeightPx - marginPx);
+	return Math.min(Math.max(above, minTop), maxTop);
 }
 
 /**

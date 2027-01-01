@@ -33,6 +33,18 @@ const VIDEO_EXTENSIONS = new Set([
 	"mp4", "mov", "webm", "mkv", "m4v", "3gp", "ogv",
 ]);
 
+/**
+ * Videos that get the play badge (1.0.90, #G): the thumbnail set plus avi.
+ * avi gets no frame (mediaThumbKind stays null for it), but its cell still
+ * shows it is a video.
+ */
+const VIDEO_BADGE_EXTENSIONS = new Set([...VIDEO_EXTENSIONS, "avi"]);
+
+/** Whether a file gets the play-triangle badge on its thumbnail. Case-insensitive. */
+export function isVideoBadgeExtension(extension: string): boolean {
+	return VIDEO_BADGE_EXTENSIONS.has(extension.toLowerCase());
+}
+
 /** Which kind of thumbnail a file gets, or null for other files. */
 export function mediaThumbKind(extension: string): MediaThumbKind | null {
 	const ext = extension.toLowerCase();

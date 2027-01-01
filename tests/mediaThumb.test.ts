@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	canMakeMediaThumb,
 	fitThumbSize,
+	isVideoBadgeExtension,
 	mediaThumbKind,
 	MEDIA_THUMB_EDGE,
 	PDF_THUMB_MAX_BYTES,
@@ -181,5 +182,23 @@ describe("TaskLimiter", () => {
 		const next = limiter.run(async () => 7);
 		await expect(failing).rejects.toThrow("sync");
 		await expect(next).resolves.toBe(7);
+	});
+});
+
+describe("isVideoBadgeExtension (1.0.90, #G)", () => {
+	it("marks every video type, avi included, ignoring case", () => {
+		for (const ext of ["mp4", "MOV", "mkv", "webm", "m4v", "avi", "ogv", "3gp"]) {
+			expect(isVideoBadgeExtension(ext)).toBe(true);
+		}
+	});
+
+	it("does not mark pictures, pdf or notes", () => {
+		for (const ext of ["png", "jpg", "pdf", "md", ""]) {
+			expect(isVideoBadgeExtension(ext)).toBe(false);
+		}
+	});
+
+	it("leaves the thumbnail kinds unchanged (avi still gets no frame)", () => {
+		expect(mediaThumbKind("avi")).toBeNull();
 	});
 });

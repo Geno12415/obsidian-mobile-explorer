@@ -206,6 +206,9 @@ class Button {
 	setWarning() {
 		return this;
 	}
+	setCta() {
+		return this;
+	}
 	onClick(cb: () => void) {
 		this.buttonEl.addEventListener("click", cb);
 		return this;

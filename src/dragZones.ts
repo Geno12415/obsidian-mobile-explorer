@@ -30,6 +30,13 @@ export interface ZoneHit {
 export const EDGE_STRIP_PX = 64;
 
 /**
+ * How long a finger must stay on the edge band before the view goes up a
+ * folder (1.0.90). 0: as soon as any part of the band is touched, with no
+ * hover wait. The back block keeps its own hover delay.
+ */
+export const EDGE_SPRING_DELAY_MS = 0;
+
+/**
  * Finger slop (1.0.81, #16): a button or the back block still counts this far
  * outside its edges. 1.0.83: was 10px, widened to a full fingertip.
  */
@@ -225,9 +232,9 @@ export function zoneForDrag(
 }
 
 /**
- * The left-edge strip of the explorer area: full height of the list area
- * (from the header down to the bottom of the view), `width` wide, on the
- * view's own left edge. In RTL the back side is the right, so the strip
+ * The left-edge strip of the explorer area: full height of the view (1.0.90:
+ * `area` is the whole view, header included), `width` wide, on the view's own
+ * left edge. In RTL the back side is the right, so the strip
  * mirrors to the right edge of the view.
  */
 export function edgeStripRect(
