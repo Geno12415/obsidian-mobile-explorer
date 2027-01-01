@@ -1873,6 +1873,13 @@ export class MobileExplorerView extends ItemView {
 			this.setupDropZone(back, this.backDropOptions());
 		}
 
+		// The count line sits in the icon row, left of the icons (header polish).
+		const countText = this.headerCountText();
+		if (countText) {
+			const subtitle = titleRow.createDiv("mobile-explorer-subtitle");
+			subtitle.textContent = countText;
+		}
+
 		const shortcuts = titleRow.createDiv("mobile-explorer-shortcuts");
 		this.renderShortcutButtons(shortcuts);
 
@@ -1902,25 +1909,19 @@ export class MobileExplorerView extends ItemView {
 			setIcon(newNoteBtn, "square-pen");
 			newNoteBtn.addEventListener("click", () => void this.createNewNote());
 		}
+	}
 
+	/** The count line under the header title: recents note count or folder counts. Null when hidden. */
+	private headerCountText(): string | null {
+		const mode = this.plugin.settings.counterMode ?? "current";
 		if (this.showingRecents) {
+			if (mode === "hidden") return null;
 			const allFiles = this.getAllVaultFiles();
-			const mode = this.plugin.settings.counterMode ?? "current";
-			if (mode !== "hidden") {
-				const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
-				subtitle.textContent = `${allFiles.length} note${allFiles.length !== 1 ? "s" : ""}`;
-			}
-		} else {
-			const mode = this.plugin.settings.counterMode ?? "current";
-			const tree = this.buildCountTree(this.currentFolder);
-			const counts =
-				mode === "recursive" ? countRecursive(tree) : countCurrent(tree);
-			const text = headerSubtitle(mode, counts, tree.folders.length > 0);
-			if (text) {
-				const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
-				subtitle.textContent = text;
-			}
+			return `${allFiles.length} note${allFiles.length !== 1 ? "s" : ""}`;
 		}
+		const tree = this.buildCountTree(this.currentFolder);
+		const counts = mode === "recursive" ? countRecursive(tree) : countCurrent(tree);
+		return headerSubtitle(mode, counts, tree.folders.length > 0) || null;
 	}
 
 	/** Current values for the sort and view popup (#16). */
