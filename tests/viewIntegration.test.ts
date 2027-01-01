@@ -530,6 +530,52 @@ describe("Full Grid columns (#46)", () => {
 	});
 });
 
+describe("Full Grid tiles: tap, selection, long-press (#47)", () => {
+	const tileNamed = (name: string) =>
+		[...view.contentEl.querySelectorAll(".mobile-explorer-grid-item")].find(
+			(el: any) => el.querySelector(".mobile-explorer-grid-name")?.textContent === name
+		) as HTMLElement | undefined;
+	beforeEach(async () => {
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		await tick();
+		Menu.last = null;
+	});
+
+	it("opens a file tile on tap and enters a folder tile on tap", async () => {
+		const openFile = vi.spyOn(view, "openFile").mockImplementation(async () => {});
+		const enter = vi.spyOn(view, "enterFolder");
+		tileNamed("visible")!.click();
+		await tick();
+		expect(openFile).toHaveBeenCalledWith(byPath("visible.md"));
+		tileNamed("A")!.click();
+		await tick();
+		expect(enter).toHaveBeenCalledWith(byPath("A"));
+	});
+
+	it("toggles a tile in selection mode and shows the check mark", async () => {
+		view.enterSelectionMode(byPath("visible.md"));
+		await tick();
+		tileNamed("A")!.click();
+		await tick();
+		expect(selected()).toEqual(["A", "visible.md"]);
+		expect(tileNamed("A")!.classList.contains("is-selected")).toBe(true);
+		tileNamed("visible")!.click();
+		await tick();
+		expect(selected()).toEqual(["A"]);
+	});
+
+	it("opens the same menu on a long-press of a folder tile as on a row", async () => {
+		const tile = tileNamed("A")!;
+		touch(tile, "touchstart", 100);
+		await vi.advanceTimersByTimeAsync(600);
+		touch(tile, "touchend", 100);
+		await tick();
+		expect(Menu.last).not.toBeNull();
+		expect(Menu.last!.items.length).toBeGreaterThan(0);
+	});
+});
+
 describe("In-list search (#8)", () => {
 	beforeEach(() => {
 		// Focus only counts for an element that is in the page.
