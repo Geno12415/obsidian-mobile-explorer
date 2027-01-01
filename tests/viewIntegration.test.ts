@@ -704,6 +704,61 @@ describe("Full Grid selection: pin, trash, move (#49)", () => {
 	});
 });
 
+describe("Full Grid sort and manual order (#51)", () => {
+	const tileNames = () =>
+		[...view.contentEl.querySelectorAll(".mobile-explorer-grid-item .mobile-explorer-grid-name")].map(
+			(el: any) => el.textContent as string
+		);
+	const fileTiles = () => tileNames().filter((n) => n !== "Sub");
+	beforeEach(async () => {
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		await enter("A");
+	});
+
+	it("the Grid follows the sort: Z to A reverses the notes and folders stay first", async () => {
+		expect(tileNames()[0]).toBe("Sub");
+		expect(fileTiles()).toEqual(["secret1", "secret2"]);
+		settings.sortOrder = "alphabeticalReverse";
+		view.onSettingsChanged();
+		await tick();
+		expect(tileNames()[0]).toBe("Sub");
+		expect(fileTiles()).toEqual(["secret2", "secret1"]);
+	});
+
+	it("manual order puts the notes in the saved order in the Grid", async () => {
+		settings.sortOrder = "manual";
+		settings.manualOrder = { A: ["A/secret2.md", "A/secret1.md"] };
+		view.onSettingsChanged();
+		await tick();
+		expect(fileTiles()).toEqual(["secret2", "secret1"]);
+	});
+
+	it("the saved manual order comes back after another sort", async () => {
+		settings.sortOrder = "manual";
+		settings.manualOrder = { A: ["A/secret2.md", "A/secret1.md"] };
+		view.onSettingsChanged();
+		await tick();
+		settings.sortOrder = "alphabetical";
+		view.onSettingsChanged();
+		await tick();
+		expect(fileTiles()).toEqual(["secret1", "secret2"]);
+		settings.sortOrder = "manual";
+		view.onSettingsChanged();
+		await tick();
+		expect(fileTiles()).toEqual(["secret2", "secret1"]);
+	});
+
+	it("a dropped order is saved for the folder and shown at once", async () => {
+		settings.sortOrder = "manual";
+		view.onSettingsChanged();
+		await tick();
+		await (view as any).plugin.setManualOrder("A", ["A/secret2.md", "A/secret1.md"]);
+		await tick();
+		expect(fileTiles()).toEqual(["secret2", "secret1"]);
+	});
+});
+
 describe("In-list search (#8)", () => {
 	beforeEach(() => {
 		// Focus only counts for an element that is in the page.
