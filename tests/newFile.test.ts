@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { modifiedLabel, newNoteContent } from "../src/newFile";
+import { capitalTitleLetter, modifiedLabel, newNoteContent, newNoteTitleCursor } from "../src/newFile";
 
 describe("new note content (#7)", () => {
 	const now = new Date(2026, 11, 30, 9, 5, 7);
@@ -31,5 +31,27 @@ describe("last modified label (#7)", () => {
 		expect(modifiedLabel(new Date(2027, 0, 2, 3, 4).getTime())).toBe(
 			"Modified 2027-01-02 03:04"
 		);
+	});
+});
+
+describe("new note caret and title capital (new-note request)", () => {
+	it("puts the caret after the # of the empty H1", () => {
+		const content = newNoteContent(new Date(2026, 11, 30, 9, 5, 7), true);
+		expect(newNoteTitleCursor(content)).toEqual({ line: 4, ch: 2 });
+	});
+	it("has no caret position when the note is empty (setting off)", () => {
+		expect(newNoteTitleCursor(newNoteContent(new Date(), false))).toBeNull();
+	});
+	it("capitalises a lowercase Latin first letter of the title", () => {
+		expect(capitalTitleLetter("# hello")).toBe("H");
+		expect(capitalTitleLetter("# z")).toBe("Z");
+	});
+	it("leaves everything else alone", () => {
+		expect(capitalTitleLetter("# Hello")).toBeNull();
+		expect(capitalTitleLetter("# 1abc")).toBeNull();
+		expect(capitalTitleLetter("# ")).toBeNull();
+		expect(capitalTitleLetter("#hello")).toBeNull();
+		expect(capitalTitleLetter("# مرحبا")).toBeNull();
+		expect(capitalTitleLetter("## hello")).toBeNull();
 	});
 });

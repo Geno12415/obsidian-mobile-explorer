@@ -30,3 +30,23 @@ export function newNoteContent(now: Date, enabled: boolean): string {
 export function modifiedLabel(mtime: number): string {
 	return `Modified ${formatTimestamp(new Date(mtime)).slice(0, 16)}`;
 }
+
+/**
+ * Where the caret starts in a new note: right after the "# " of the empty
+ * H1, ready to type the title. Null when the content has no empty H1 (the
+ * setting is off, so the note is empty and the caret stays at the top).
+ */
+export function newNoteTitleCursor(content: string): { line: number; ch: number } | null {
+	const line = content.split("\n").indexOf("# ");
+	return line < 0 ? null : { line, ch: 2 };
+}
+
+/**
+ * The capital to put in place of the first letter of a title, when the
+ * heading line is "# " followed by a lowercase Latin letter. Null for
+ * anything else, so Arabic and other scripts without case are never touched.
+ */
+export function capitalTitleLetter(lineText: string): string | null {
+	const m = /^# ([a-z])/.exec(lineText);
+	return m ? m[1].toUpperCase() : null;
+}

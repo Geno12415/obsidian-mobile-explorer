@@ -8,6 +8,8 @@ import {
 	Platform,
 	TAbstractFile,
 	TFile,
+	type Editor,
+	type MarkdownFileInfo,
 	TFolder,
 	WorkspaceLeaf,
 	setIcon,
@@ -22,7 +24,7 @@ import { isShownFile } from "./filters";
 import { folderNotePath, isFolderNoteName, moveFolderNoteFirst } from "./folderNotes";
 import { matchesSearch, parseSearch, searchUsesTags } from "./searchFilter";
 import { canMoveInto, type DragSource } from "./dropTarget";
-import { newNoteContent } from "./newFile";
+import { capitalTitleLetter, newNoteContent, newNoteTitleCursor } from "./newFile";
 import { attachmentCount, folderSize, formatSize, metaExtension, showsFileStats, type SizeNode } from "./sizes";
 import {
 	countCurrent,
@@ -323,7 +325,18 @@ export class MobileExplorerView extends ItemView {
 		return "folder";
 	}
 
+	// The new note whose first title letter is still to be capitalised (new-note
+	// request, 2027-01-02): its path and the line of its empty H1.
+	private newTitle: { path: string; line: number } | null = null;
+
 	async onOpen() {
+		// The first letter typed in a new note's title is capitalised (new-note
+		// request, 2027-01-02). Only the note created here is watched.
+		this.registerEvent(
+			this.app.workspace.on("editor-change", (editor, info) =>
+				this.capitaliseNewTitle(editor, info)
+			)
+		);
 		const el = this.contentEl;
 		el.empty();
 		el.addClass("mobile-explorer-container");
@@ -3778,14 +3791,12 @@ export class MobileExplorerView extends ItemView {
 					.setSection("action")
 					.onClick(async () => {
 						const path = this.getUniquePath(file.path, "Untitled", false);
-						const newFile = await this.app.vault.create(
-							path,
-							newNoteContent(
-								new Date(),
-								this.plugin.settings.newNoteTitles
-							)
+						const content = newNoteContent(
+							new Date(),
+							this.plugin.settings.newNoteTitles
 						);
-						await this.openNewNote(newFile);
+						const newFile = await this.app.vault.create(path, content);
+						await this.openNewNote(newFile, content);
 					})
 			);
 			menu.addItem((item) =>
@@ -4655,30 +4666,57 @@ export class MobileExplorerView extends ItemView {
 			"Untitled",
 			false
 		);
-		const file = await this.app.vault.create(
-			path,
-			newNoteContent(
-				new Date(),
-				this.plugin.settings.newNoteTitles
-			)
+		const content = newNoteContent(
+			new Date(),
+			this.plugin.settings.newNoteTitles
 		);
-		await this.openNewNote(file);
+		const file = await this.app.vault.create(path, content);
+		await this.openNewNote(file, content);
 	}
 
 	/**
 	 * Open a brand-new note with its editor focused (#33). Opening it without
 	 * a focus request left the phone with no keyboard and no caret, so the
 	 * first tap had nowhere to type. The focus is asked for in the open state
-	 * and again on the next frame, once the editor is drawn.
+	 * and again on the next frame, once the editor is drawn. The caret starts
+	 * right after the "# " of the title (new-note request, 2027-01-02).
 	 */
-	private async openNewNote(file: TFile) {
+	private async openNewNote(file: TFile, content: string) {
 		const leaf = this.app.workspace.getLeaf(false);
-		await leaf.openFile(file, { active: true, eState: { focus: true } });
+		const at = newNoteTitleCursor(content);
+		this.newTitle = at ? { path: file.path, line: at.line } : null;
+		await leaf.openFile(file, {
+			active: true,
+			eState: at ? { focus: true, cursor: { from: at, to: at } } : { focus: true },
+		});
 		window.requestAnimationFrame(() => {
 			if (!(leaf.view instanceof MarkdownView)) return;
 			if (leaf.view.file?.path !== file.path) return;
+			if (at) leaf.view.editor.setCursor(at);
 			leaf.view.editor.focus();
 		});
+	}
+
+	/**
+	 * Capitalise the first letter typed in a new note's title (new-note
+	 * request, 2027-01-02). Only while the title is still empty and only for
+	 * a lowercase Latin letter. Waits until the keyboard has committed the
+	 * letter (never changes text mid-composition), then stops for this note.
+	 */
+	private capitaliseNewTitle(editor: Editor, info: MarkdownView | MarkdownFileInfo) {
+		const title = this.newTitle;
+		if (!title || info.file?.path !== title.path) return;
+		if ((editor as unknown as { cm?: { composing?: boolean } }).cm?.composing) return;
+		const line = editor.getLine(title.line);
+		const capital = capitalTitleLetter(line);
+		if (capital !== null) {
+			this.newTitle = null;
+			editor.replaceRange(capital, { line: title.line, ch: 2 }, { line: title.line, ch: 3 });
+			return;
+		}
+		// The title is still empty ("# " alone): keep watching. Anything else
+		// typed (or the heading removed) ends the watch for this note.
+		if (line !== "# ") this.newTitle = null;
 	}
 
 	/**

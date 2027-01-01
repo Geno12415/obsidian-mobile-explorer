@@ -22,6 +22,8 @@ let settings: Record<string, unknown>;
 let view: any;
 // The one workspace leaf the new-note tests open notes into (#33).
 let leaf: any;
+// The editor-change listener the view registers on open (new-note title).
+let editorChange: ((editor: any, info: any) => void) | null = null;
 // Single items ask through Obsidian's own "Delete file" dialog. The mock keeps
 // it open until a test answers, the way the real dialog waits for a click.
 let prompted: string[];
@@ -58,7 +60,7 @@ async function open() {
 	const app = {
 		vault,
 		fileManager,
-		workspace: { onLayoutReady: (cb: () => void) => cb(), getActiveFile: () => null, getLeaf: () => leaf, on: () => ({}), trigger: () => {} },
+		workspace: { onLayoutReady: (cb: () => void) => cb(), getActiveFile: () => null, getLeaf: () => leaf, on: (name: string, cb: any) => { if (name === "editor-change") editorChange = cb; return {}; }, trigger: () => {} },
 		metadataCache: { on: () => ({}), getFileCache: (f: any) => cacheOf(f) },
 	};
 	const plugin = {
@@ -1193,5 +1195,90 @@ describe("Full Grid picture fallback (#56)", () => {
 		expect(paper).toBeTruthy();
 		expect(paper!.querySelector(".mobile-explorer-grid-image")).toBeNull();
 		expect(paper!.querySelector(".mobile-explorer-grid-icon")).not.toBeNull();
+	});
+});
+
+describe("New note caret and title capital (new-note request)", () => {
+	beforeEach(() => {
+		settings.newNoteTitles = true;
+		leaf = {
+			view: null,
+			text: "",
+			opened: [] as { file: any; state: any }[],
+			cursor: null as any,
+			focused: 0,
+			openFile: async (file: any, state: any) => {
+				leaf.opened.push({ file, state });
+				leaf.view = Object.assign(Object.create(MarkdownView.prototype), {
+					file,
+					editor: {
+						focus: () => void leaf.focused++,
+						setCursor: (p: any) => {
+							leaf.cursor = p;
+						},
+						getLine: (n: number) => leaf.text.split("\n")[n],
+						replaceRange: (text: string, from: any, to: any) => {
+							const lines = leaf.text.split("\n");
+							const l = lines[from.line];
+							lines[from.line] = l.slice(0, from.ch) + text + l.slice(to.ch);
+							leaf.text = lines.join("\n");
+						},
+						cm: { composing: false },
+					},
+				});
+			},
+		};
+		(vault as any).create = async (path: string, data: string) => {
+			leaf.text = data;
+			return vault.add(path);
+		};
+	});
+
+	// Types text at the end of the title line, then reports the change the way
+	// Obsidian does.
+	const typeTitle = (text: string) => {
+		const lines = leaf.text.split("\n");
+		lines[4] = lines[4] + text;
+		leaf.text = lines.join("\n");
+		editorChange!(leaf.view.editor, leaf.view);
+	};
+
+	it("puts the caret right after the # of the empty title", async () => {
+		icon("square-pen")!.click();
+		await tick();
+		expect(leaf.text.split("\n")[4]).toBe("# ");
+		expect(leaf.opened[0].state.eState).toMatchObject({
+			focus: true,
+			cursor: { from: { line: 4, ch: 2 }, to: { line: 4, ch: 2 } },
+		});
+		expect(leaf.cursor).toEqual({ line: 4, ch: 2 });
+	});
+
+	it("capitalises the first typed letter, then leaves the title alone", async () => {
+		icon("square-pen")!.click();
+		await tick();
+		typeTitle("h");
+		expect(leaf.text.split("\n")[4]).toBe("# H");
+		typeTitle("ello");
+		expect(leaf.text.split("\n")[4]).toBe("# Hello");
+	});
+
+	it("waits for the keyboard to finish composing before changing the letter", async () => {
+		icon("square-pen")!.click();
+		await tick();
+		leaf.view.editor.cm.composing = true;
+		typeTitle("h");
+		expect(leaf.text.split("\n")[4]).toBe("# h");
+		leaf.view.editor.cm.composing = false;
+		editorChange!(leaf.view.editor, leaf.view);
+		expect(leaf.text.split("\n")[4]).toBe("# H");
+	});
+
+	it("never changes Arabic or other text without case", async () => {
+		icon("square-pen")!.click();
+		await tick();
+		typeTitle("م");
+		typeTitle("a");
+		expect(leaf.text.split("\n")[4]).toBe("# مa");
 	});
 });
