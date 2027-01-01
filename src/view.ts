@@ -13,6 +13,7 @@ import {
 } from "obsidian";
 import type MobileExplorerPlugin from "./main";
 import { isPathAtOrUnder, isSizeOrder, rebasePath, sortEntries, splitPinnedNotes } from "./pins";
+import { manualRankFor, placeMoved } from "./manualOrder";
 import { calendarDaysAgo, startOfDay } from "./dates";
 import { SortPanel, type SortPanelActions, type SortPanelState } from "./sortPanel";
 import { isShownFile } from "./filters";
@@ -191,6 +192,8 @@ export class MobileExplorerView extends ItemView {
 	private draggedPaths: string[] = [];
 	private springTimer: number | null = null;
 	private activeDropEl: HTMLElement | null = null;
+	/** The row a touch or mouse release would land beside, and which side (1.0.92, Manual order). */
+	private insertDrop: { path: string; after: boolean } | null = null;
 	// True after a springOnce zone fired for the current hover.
 	private springSpent = false;
 	// Last finger position of a touch drag, to re-sync the drop target
@@ -309,14 +312,14 @@ export class MobileExplorerView extends ItemView {
 		this.setupDropZone(this.wrapperEl, {
 			canDrop: () =>
 				!this.showingRecents &&
-				this.canDropInto(this.currentFolder) &&
-				this.draggedPaths.some(
-					(p) =>
-						this.app.vault.getAbstractFileByPath(p)?.parent?.path !==
-						this.currentFolder.path
-				),
-			onDrop: () =>
-				void this.moveItemsToFolder(this.draggedPaths, this.currentFolder),
+				(this.canReorderDragged() ||
+					(this.canDropInto(this.currentFolder) &&
+						this.draggedPaths.some(
+							(p) =>
+								this.app.vault.getAbstractFileByPath(p)?.parent?.path !==
+								this.currentFolder.path
+						))),
+			onDrop: () => this.dropOnList(),
 		});
 
 		this.registerDragSafetyNet();
@@ -614,6 +617,7 @@ export class MobileExplorerView extends ItemView {
 
 	/** Removes the thin insertion line from every row (1.0.90). */
 	private clearInsertLine() {
+		this.insertDrop = null;
 		this.listEl
 			.querySelectorAll<HTMLElement>(".is-insert-above, .is-insert-below")
 			.forEach((el) => el.removeClass("is-insert-above", "is-insert-below"));
@@ -633,7 +637,50 @@ export class MobileExplorerView extends ItemView {
 		const row = node?.closest<HTMLElement>(".mobile-explorer-item");
 		if (!row || !this.listEl.contains(row)) return;
 		const rect = row.getBoundingClientRect();
-		row.addClass(y < rect.top + rect.height / 2 ? "is-insert-above" : "is-insert-below");
+		const after = y >= rect.top + rect.height / 2;
+		row.addClass(after ? "is-insert-below" : "is-insert-above");
+		// The row's path, so a release in Manual order knows where to put the items (1.0.92).
+		for (const [path, el] of this.itemEls) {
+			if (el === row) {
+				this.insertDrop = { path, after };
+				break;
+			}
+		}
+	}
+
+	/**
+	 * True when every dragged item is in the folder on screen and the sort is
+	 * Manual: a release on the list then reorders them (1.0.92).
+	 */
+	private canReorderDragged(): boolean {
+		if (this.plugin.settings.sortOrder !== "manual") return false;
+		if (this.showingRecents || this.draggedPaths.length === 0) return false;
+		return this.draggedPaths.every(
+			(p) => this.app.vault.getAbstractFileByPath(p)?.parent?.path === this.currentFolder.path
+		);
+	}
+
+	/**
+	 * A release on the list background. In Manual order, the dragged items
+	 * from this folder move to the insertion point; anything else moves into
+	 * the folder as before.
+	 */
+	private dropOnList() {
+		const insert = this.insertDrop;
+		if (insert && this.canReorderDragged()) {
+			this.reorderDragged(insert.path, insert.after);
+			return;
+		}
+		void this.moveItemsToFolder(this.draggedPaths, this.currentFolder);
+	}
+
+	/** Saves the new order of this folder with the dragged items placed beside the target row. */
+	private reorderDragged(targetPath: string, after: boolean) {
+		const folder = this.currentFolder;
+		const visible = this.getSortedChildren(folder).map((f) => f.path);
+		const next = placeMoved(visible, this.draggedPaths, targetPath, after);
+		if (next.every((p, i) => p === visible[i])) return;
+		void this.plugin.setManualOrder(this.folderKey(folder), next);
 	}
 
 	/** Removes the old lists that were kept while a drag ran. */
@@ -4176,12 +4223,17 @@ export class MobileExplorerView extends ItemView {
 		this.dropZones.set(el, opts);
 		el.addEventListener("dragover", (e) => {
 			if (this.draggedPaths.length === 0) return;
-			if (opts.canDrop && !opts.canDrop()) return;
+			if (opts.canDrop && !opts.canDrop()) {
+				this.clearInsertLine();
+				return;
+			}
 			e.preventDefault();
 			// Innermost drop zone wins (folder rows over the list background).
 			e.stopPropagation();
 			if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
 			this.enterDropZone(el);
+			// The insertion line shows only when the list is the target (1.0.92: desktop too).
+			this.syncInsertLine(e.clientX, e.clientY);
 		});
 		el.addEventListener("dragleave", (e) => {
 			if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget))
@@ -4346,6 +4398,10 @@ export class MobileExplorerView extends ItemView {
 	private getSortedChildren(folder: TFolder): TAbstractFile[] {
 		const hide = !!this.plugin.settings.hideAttachments;
 		const order = this.plugin.settings.sortOrder ?? "alphabetical";
+		const manualRank =
+			order === "manual"
+				? manualRankFor(this.plugin.settings.manualOrder ?? {}, this.folderKey(folder))
+				: undefined;
 		const bySize = isSizeOrder(order);
 		const sizeOf = (file: TAbstractFile): number | undefined => {
 			if (!bySize) return undefined;
@@ -4369,6 +4425,6 @@ export class MobileExplorerView extends ItemView {
 				size: sizeOf(file),
 			}));
 		const above = !!this.plugin.settings.pinnedAboveFolders;
-		return sortEntries(entries, order, this.plugin.pinnedSet(), above).map((e) => e.file);
+		return sortEntries(entries, order, this.plugin.pinnedSet(), above, manualRank).map((e) => e.file);
 	}
 }

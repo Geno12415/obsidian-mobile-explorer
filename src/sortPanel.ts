@@ -141,7 +141,7 @@ export class SortPanel {
 			cls: side === null ? "mobile-explorer-sort-item" : "mobile-explorer-sort-item is-active",
 			attr: { type: "button" },
 		});
-		item.setAttribute("aria-label", side === null ? row.label : (side === "first" ? row.first : row.second).title);
+		item.setAttribute("aria-label", side === null ? row.label : (side === "second" && row.second ? row.second : row.first).title);
 		item.setAttribute("aria-checked", String(side !== null));
 		item.setAttribute("role", "menuitemradio");
 
@@ -150,9 +150,12 @@ export class SortPanel {
 		item.createSpan({ cls: "mobile-explorer-sort-item-text", text: row.label });
 
 		if (side !== null) {
-			const choice = side === "first" ? row.first : row.second;
+			const choice = side === "second" && row.second ? row.second : row.first;
 			const meaning = item.createSpan({ cls: "mobile-explorer-sort-meaning" });
-			setIcon(meaning.createSpan({ cls: "mobile-explorer-sort-meaning-icon" }), side === "first" ? "arrow-down" : "arrow-up");
+			// A one-direction field (Manual) shows its text without an arrow.
+			if (row.second) {
+				setIcon(meaning.createSpan({ cls: "mobile-explorer-sort-meaning-icon" }), side === "first" ? "arrow-down" : "arrow-up");
+			}
 			meaning.createSpan({ cls: "mobile-explorer-sort-meaning-text", text: choice.text });
 		}
 		item.addEventListener("click", onPick);

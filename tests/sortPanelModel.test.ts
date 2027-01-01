@@ -13,7 +13,8 @@ import {
 import { DEFAULT_GRID_COLUMNS, GRID_COLUMNS_MAX, GRID_COLUMNS_MIN } from "../src/gridLayout";
 import type { SortOrder } from "../src/pins";
 
-// The eight orders of 1.0.90 (stored values must not change) plus the two of Type (1.0.92).
+// The eight orders of 1.0.90 (stored values must not change), plus the two of
+// Type and the one of Manual (1.0.92). EIGHT_ORDERS is the name kept from 1.0.90.
 const EIGHT_ORDERS: SortOrder[] = [
 	"alphabetical",
 	"alphabeticalReverse",
@@ -25,6 +26,7 @@ const EIGHT_ORDERS: SortOrder[] = [
 	"bySizeReverse",
 	"byType",
 	"byTypeReverse",
+	"manual",
 ];
 
 const TITLES: Record<string, string> = {
@@ -38,22 +40,24 @@ const TITLES: Record<string, string> = {
 	bySizeReverse: "File size: smallest first",
 	byType: "Type: A → Z",
 	byTypeReverse: "Type: Z → A",
+	manual: "Manual order",
 };
 
 describe("sort menu fields", () => {
-	it("has five fields, one per criterion", () => {
+	it("has six fields, one per criterion, Manual last", () => {
 		expect(SORT_ROWS.map((r) => r.label)).toEqual([
 			"Name",
 			"Modified time",
 			"Created time",
 			"File size",
 			"Type",
+			"Manual",
 		]);
 	});
 
-	it("offers each of the ten sort orders exactly once", () => {
+	it("offers each of the eleven sort orders exactly once", () => {
 		const offered = allSortOrders();
-		expect(offered).toHaveLength(10);
+		expect(offered).toHaveLength(11);
 		expect([...offered].sort()).toEqual([...EIGHT_ORDERS].sort());
 	});
 
@@ -61,7 +65,7 @@ describe("sort menu fields", () => {
 		const titles: Record<string, string> = {};
 		for (const row of SORT_ROWS) {
 			titles[row.first.order] = row.first.title;
-			titles[row.second.order] = row.second.title;
+			if (row.second) titles[row.second.order] = row.second.title;
 		}
 		expect(titles).toEqual(TITLES);
 	});
@@ -70,7 +74,7 @@ describe("sort menu fields", () => {
 		const texts: Record<string, string> = {};
 		for (const row of SORT_ROWS) {
 			texts[row.first.order] = row.first.text;
-			texts[row.second.order] = row.second.text;
+			if (row.second) texts[row.second.order] = row.second.text;
 		}
 		expect(texts).toEqual({
 			alphabetical: "A → Z",
@@ -83,6 +87,7 @@ describe("sort menu fields", () => {
 			bySizeReverse: "Smallest first",
 			byType: "A → Z",
 			byTypeReverse: "Z → A",
+			manual: "Custom",
 		});
 	});
 
@@ -126,6 +131,13 @@ describe("sort menu fields", () => {
 		expect(nextSortOrder("byModifiedTimeReverse", "created")).toBe("byCreatedTime");
 		expect(nextSortOrder("byCreatedTimeReverse", "size")).toBe("bySize");
 		expect(nextSortOrder("bySize", "name")).toBe("alphabetical");
+	});
+
+	it("keeps Manual on its one direction when tapped again", () => {
+		expect(nextSortOrder("manual", "manual")).toBe("manual");
+		expect(nextSortOrder("alphabetical", "manual")).toBe("manual");
+		expect(nextSortOrder("manual", "name")).toBe("alphabetical");
+		expect(sortRowSide("manual")?.row.id).toBe("manual");
 	});
 
 	it("flips the type direction and selects Type with A → Z first", () => {

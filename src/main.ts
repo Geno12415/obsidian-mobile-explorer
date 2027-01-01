@@ -30,6 +30,11 @@ import {
 	rebaseShortcuts,
 	type SortOrder,
 } from "./pins";
+import {
+	pruneManualOrders,
+	rebaseManualOrders,
+	setFolderOrder,
+} from "./manualOrder";
 import type { CounterMode } from "./counters";
 import { printNote } from "./print";
 import { CUSTOM_ICON_SVG } from "./fileType";
@@ -57,6 +62,10 @@ interface Shortcut {
 
 interface MobileExplorerSettings {
 	shortcuts: Shortcut[];
+	// Manual order (1.0.92): per folder (key is the folder path, "/" for the
+	// root), the item paths in the order the member dropped them. Synced in
+	// data.json with the pins.
+	manualOrder: Record<string, string[]>;
 	// Same choices as the core File explorer's "Change sort order" menu.
 	// "alphabetical" is the original behaviour (folders first, A to Z).
 	sortOrder: SortOrder;
@@ -120,6 +129,7 @@ interface MobileExplorerSettings {
 
 const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	shortcuts: [],
+	manualOrder: {},
 	sortOrder: "alphabetical",
 	autoReveal: false,
 	showRecents: true,
@@ -292,11 +302,17 @@ export default class MobileExplorerPlugin extends Plugin {
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
 				void this.persistPins(rebasePins(this.settings.pinned, oldPath, file.path));
+				void this.persistManualOrders(
+					rebaseManualOrders(this.settings.manualOrder, oldPath, file.path)
+				);
 			})
 		);
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
 				void this.persistPins(prunePins(this.settings.pinned, file.path));
+				void this.persistManualOrders(
+					pruneManualOrders(this.settings.manualOrder, file.path)
+				);
 			})
 		);
 
@@ -495,6 +511,8 @@ export default class MobileExplorerPlugin extends Plugin {
 			migrateSettings((await this.loadData()) as Record<string, unknown> | null) as Partial<MobileExplorerSettings>
 		);
 		if (!Array.isArray(this.settings.pinned)) this.settings.pinned = [];
+		if (!this.settings.manualOrder || typeof this.settings.manualOrder !== "object")
+			this.settings.manualOrder = {};
 		if (typeof this.settings.hideAttachments !== "boolean")
 			this.settings.hideAttachments = false;
 		if (
@@ -578,6 +596,24 @@ export default class MobileExplorerPlugin extends Plugin {
 			console.error("Mobile Explorer: could not save pins", e);
 			new Notice("Could not save pinned notes");
 		}
+		for (const view of this.getViews()) view.onSortChanged();
+	}
+
+	/** Save a new set of manual orders (no-op when unchanged). Views redraw from the pin save. */
+	private async persistManualOrders(next: Record<string, string[]>) {
+		if (next === this.settings.manualOrder) return;
+		this.settings.manualOrder = next;
+		try {
+			await this.saveData(this.settings);
+		} catch (e) {
+			console.error("Mobile Explorer: could not save manual order", e);
+		}
+	}
+
+	/** Save the manual order of one folder after a drop, then redraw the views (1.0.92). */
+	async setManualOrder(folderKey: string, order: string[]) {
+		this.settings.manualOrder = setFolderOrder(this.settings.manualOrder, folderKey, order);
+		await this.saveData(this.settings);
 		for (const view of this.getViews()) view.onSortChanged();
 	}
 

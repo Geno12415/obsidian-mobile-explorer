@@ -5,13 +5,13 @@
 // field shows a check and its direction. Tapping the active field flips the
 // direction; tapping another field picks it with its default direction (the
 // first of its pair). The eight stored sort orders of 1.0.90 are unchanged;
-// "Type" adds two more (1.0.92).
+// "Type" adds two more and "Manual" one (1.0.92).
 
 import type { SortOrder } from "./pins";
 import type { ViewMode } from "./viewMode";
 import { GRID_COLUMNS_MAX, GRID_COLUMNS_MIN } from "./gridLayout";
 
-export type SortField = "name" | "modified" | "created" | "size" | "type";
+export type SortField = "name" | "modified" | "created" | "size" | "type" | "manual";
 
 /** Which direction of a field is on: the first of the pair, or the second. */
 export type SortSide = "first" | "second";
@@ -29,7 +29,8 @@ export interface SortRow {
 	/** Row label, one line in the menu. */
 	label: string;
 	first: SortChoice;
-	second: SortChoice;
+	/** Absent for a field with one direction only (Manual, 1.0.92). */
+	second?: SortChoice;
 }
 
 export const SORT_ROWS: readonly SortRow[] = [
@@ -83,13 +84,18 @@ export const SORT_ROWS: readonly SortRow[] = [
 		first: { order: "byType", text: "A → Z", title: "Type: A → Z" },
 		second: { order: "byTypeReverse", text: "Z → A", title: "Type: Z → A" },
 	},
+	{
+		id: "manual",
+		label: "Manual",
+		first: { order: "manual", text: "Custom", title: "Manual order" },
+	},
 ];
 
 /** Which field and direction a sort order is. */
 export function sortRowSide(order: SortOrder): { row: SortRow; side: SortSide } | null {
 	for (const row of SORT_ROWS) {
 		if (row.first.order === order) return { row, side: "first" };
-		if (row.second.order === order) return { row, side: "second" };
+		if (row.second?.order === order) return { row, side: "second" };
 	}
 	return null;
 }
@@ -97,7 +103,7 @@ export function sortRowSide(order: SortOrder): { row: SortRow; side: SortSide } 
 /** The active direction of a field for the current sort order, or null if the order is not in this field. */
 export function activeSortSide(current: SortOrder, row: SortRow): SortSide | null {
 	if (row.first.order === current) return "first";
-	if (row.second.order === current) return "second";
+	if (row.second?.order === current) return "second";
 	return null;
 }
 
@@ -108,13 +114,18 @@ export function activeSortSide(current: SortOrder, row: SortRow): SortSide | nul
 export function nextSortOrder(current: SortOrder, field: SortField): SortOrder {
 	const row = SORT_ROWS.find((r) => r.id === field);
 	if (!row) return current;
+	// A field with one direction stays on it: tapping it again changes nothing.
+	if (!row.second) return row.first.order;
 	return activeSortSide(current, row) === "first" ? row.second.order : row.first.order;
 }
 
 /** Every sort order the menu can store, in row order (first, then second). */
 export function allSortOrders(): SortOrder[] {
 	const out: SortOrder[] = [];
-	for (const row of SORT_ROWS) out.push(row.first.order, row.second.order);
+	for (const row of SORT_ROWS) {
+		out.push(row.first.order);
+		if (row.second) out.push(row.second.order);
+	}
 	return out;
 }
 

@@ -53,6 +53,11 @@ async function open() {
 		getHomeFolder: () => vault.getRoot(),
 		pinnedSet: () => new Set<string>(),
 		isPinned: () => false,
+		// Same as the plugin: store the folder's order, then redraw (1.0.92).
+		setManualOrder: async (key: string, order: string[]) => {
+			settings.manualOrder = { ...(settings.manualOrder as object), [key]: order };
+			view.onSortChanged();
+		},
 	};
 	view = new MobileExplorerView({ app } as any, plugin as any);
 	await view.onOpen();
@@ -282,5 +287,114 @@ describe("duplicate", () => {
 		expect(byPath("visible copy.md")).toBeInstanceOf(TFile);
 		expect(byPath("visible copy 2.md")).toBeInstanceOf(TFile);
 		expect(byPath("A")).toBeInstanceOf(TFolder);
+	});
+});
+
+describe("Manual order drops (1.0.92)", () => {
+	// A release on a row, the way a touch or mouse drag ends: the row under the
+	// point is the one the insertion line is drawn on.
+	async function dropBeside(from: string, target: string, after: boolean) {
+		// jsdom gives every element a zero rectangle, so the finger would land in
+		// every drop zone at once. Put the other zones off-screen and give the
+		// view and the target row real positions, with the finger in the middle.
+		const x = 150;
+		const y = after ? 80 : 10;
+		const row = view.itemEls.get(target) as HTMLElement;
+		row.getBoundingClientRect = () => ({ top: 0, bottom: 100, left: 0, right: 300, width: 300, height: 100 }) as DOMRect;
+		(view.containerEl as HTMLElement).getBoundingClientRect = () =>
+			({ top: 0, bottom: 600, left: 0, right: 300, width: 300, height: 600 }) as DOMRect;
+		const zones = Array.from(view.containerEl.querySelectorAll("[data-drag-zone]") as NodeListOf<HTMLElement>);
+		zones.forEach((el) => {
+			if (el === view.wrapperEl) return;
+			el.getBoundingClientRect = () => ({ top: -900, bottom: -800, left: -900, right: -800, width: 100, height: 100 }) as DOMRect;
+		});
+		Object.defineProperty(document, "elementFromPoint", { value: () => row, configurable: true });
+		view.beginDrag(byPath(from));
+		view.lastDragPoint = { x, y };
+		view.syncDropTarget(x, y);
+		view.syncInsertLine(x, y);
+		view.endTouchDrag(true);
+		await tick();
+	}
+	const saved = (key: string) => (settings.manualOrder as Record<string, string[]>)[key];
+	// Paths of the rows on screen, in order (Recents has no path and is skipped).
+	const order = (): string[] => {
+		const rows = Array.from(view.listEl.querySelectorAll(".mobile-explorer-item") as NodeListOf<HTMLElement>);
+		const paths: string[] = [];
+		for (const row of rows) {
+			for (const [path, el] of view.itemEls as Map<string, HTMLElement>) {
+				if (el === row) paths.push(path);
+			}
+		}
+		return paths;
+	};
+
+	beforeEach(async () => {
+		vault.add("b.md");
+		vault.add("c.md");
+		settings.sortOrder = "manual";
+		settings.manualOrder = {};
+		settings.showRecents = false;
+		await open();
+	});
+
+	it("moves a note to the place it is dropped, and saves the folder's order", async () => {
+		const before = order();
+		expect(before).toEqual(["A", "b.md", "c.md", "visible.md"]);
+		await dropBeside("visible.md", "b.md", false);
+		expect(order()).toEqual(["A", "visible.md", "b.md", "c.md"]);
+		expect(saved("/")).toEqual(["A", "visible.md", "b.md", "c.md"]);
+	});
+
+	it("drops after a row when released on its lower half", async () => {
+		await dropBeside("b.md", "visible.md", true);
+		expect(order()).toEqual(["A", "c.md", "visible.md", "b.md"]);
+	});
+
+	it("does nothing when released on the note being dragged", async () => {
+		await dropBeside("c.md", "c.md", false);
+		expect(settings.manualOrder).toEqual({});
+		expect(order()).toEqual(["A", "b.md", "c.md", "visible.md"]);
+	});
+
+	it("puts a new note at the top until it is moved", async () => {
+		await dropBeside("visible.md", "b.md", false);
+		vault.add("new.md");
+		await open();
+		expect(order()).toEqual(["A", "new.md", "visible.md", "b.md", "c.md"]);
+	});
+
+	it("keeps the manual order when the view opens again", async () => {
+		await dropBeside("c.md", "b.md", false);
+		expect(order()).toEqual(["A", "c.md", "b.md", "visible.md"]);
+		await open();
+		expect(order()).toEqual(["A", "c.md", "b.md", "visible.md"]);
+	});
+
+	it("does nothing on a drop while another sort is active, and keeps the saved order", async () => {
+		await dropBeside("visible.md", "b.md", false);
+		settings.sortOrder = "alphabetical";
+		view.onSortChanged();
+		await tick();
+		const stored = saved("/");
+		await dropBeside("c.md", "visible.md", false);
+		expect(saved("/")).toEqual(stored);
+		expect(order()).toEqual(["A", "b.md", "c.md", "visible.md"]);
+		settings.sortOrder = "manual";
+		view.onSortChanged();
+		await tick();
+		expect(order()).toEqual(["A", "visible.md", "b.md", "c.md"]);
+	});
+
+	it("keeps each folder's order in its own key", async () => {
+		await enter("A");
+		await dropBeside("A/secret2.md", "A/secret1.md", false);
+		expect(saved("A")).toEqual(["A/Sub", "A/secret2.md", "A/secret1.md"]);
+		expect(saved("/")).toBeUndefined();
+	});
+
+	it("a drop on a folder row moves the note into it, not a reorder", async () => {
+		await dropBeside("visible.md", "A", false);
+		expect(settings.manualOrder).toEqual({});
 	});
 });

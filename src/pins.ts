@@ -11,7 +11,8 @@ export type SortOrder =
 	| "bySize"
 	| "bySizeReverse"
 	| "byType"
-	| "byTypeReverse";
+	| "byTypeReverse"
+	| "manual";
 
 export function isSizeOrder(order: SortOrder): boolean {
 	return order === "bySize" || order === "bySizeReverse";
@@ -85,10 +86,15 @@ export function sortEntries<T extends Entry>(
 	items: T[],
 	order: SortOrder,
 	pinned: ReadonlySet<string>,
-	pinnedAboveFolders = false
+	pinnedAboveFolders = false,
+	manualRank?: ReadonlyMap<string, number>
 ): T[] {
 	const byName = (a: T, b: T) => compareNames(a.name, b.name);
 	const bySize = (a: T, b: T) => (a.size ?? 0) - (b.size ?? 0);
+	// Manual (1.0.92): a saved position per path. Items with no saved position
+	// (new ones) rank first, in name order, until they are moved.
+	const byManual = (a: T, b: T) =>
+		(manualRank?.get(a.path) ?? -1) - (manualRank?.get(b.path) ?? -1) || byName(a, b);
 
 	const compareNotes = (a: T, b: T): number => {
 		switch (order) {
@@ -111,6 +117,8 @@ export function sortEntries<T extends Entry>(
 			case "byTypeReverse":
 				// Z to A: the whole order is reversed, folders keep their own rule.
 				return compareByType(b.name, a.name);
+			case "manual":
+				return byManual(a, b);
 			default:
 				return byName(a, b);
 		}
@@ -118,6 +126,7 @@ export function sortEntries<T extends Entry>(
 
 	const compareFolders = (a: T, b: T): number => {
 		if (isSizeOrder(order)) return compareNotes(a, b);
+		if (order === "manual") return byManual(a, b);
 		return order === "alphabeticalReverse" ? byName(b, a) : byName(a, b);
 	};
 
