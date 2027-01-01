@@ -4,6 +4,14 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import * as fake from "./helpers/obsidian";
 import { MobileExplorerView } from "../src/view";
 import { gridColumnsClass } from "../src/gridLayout";
+import { loadVideoDuration } from "../src/videoDuration";
+
+// The length read needs a real video player, which jsdom does not have. The
+// stand-in gives every video "2:05" (a file named broken.mp4 gives nothing).
+vi.mock("../src/videoDuration", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../src/videoDuration")>()),
+	loadVideoDuration: vi.fn(async () => "2:05"),
+}));
 
 const { Menu, Modal, MarkdownView, TFile, TFolder, Vault, notices, Platform } = fake;
 
@@ -838,5 +846,71 @@ describe("In-list search (#8)", () => {
 		expect(names()).toEqual(["secret2"]);
 		await type("tag:#home");
 		expect(names()).toEqual([]);
+	});
+});
+
+describe("Full Grid video badge and duration (#53)", () => {
+	// Reports every cell as on screen when it is watched, so the length loads.
+	class VisibleObserver {
+		constructor(private cb: (entries: any[]) => void) {}
+		observe(el: Element) {
+			this.cb([{ target: el, isIntersecting: true }]);
+		}
+		unobserve() {}
+		disconnect() {}
+	}
+	let realObserver: unknown;
+	beforeEach(() => {
+		realObserver = globalThis.IntersectionObserver;
+		globalThis.IntersectionObserver = VisibleObserver as any;
+	});
+	afterEach(() => {
+		globalThis.IntersectionObserver = realObserver as any;
+	});
+	const tileOf = (name: string) =>
+		[...view.contentEl.querySelectorAll(".mobile-explorer-grid-item")].find(
+			(el: any) => el.querySelector(".mobile-explorer-grid-name")?.textContent === name
+		) as HTMLElement | undefined;
+	beforeEach(async () => {
+		vault.add("A/clip.mp4");
+		vault.add("A/broken.mp4");
+		vi.mocked(loadVideoDuration).mockImplementation(async (file: any) =>
+			file.path === "A/broken.mp4" ? "" : "2:05"
+		);
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		await enter("A");
+		await tick();
+	});
+
+	it("a video tile gets the play badge and its length between the picture and the name", () => {
+		const tile = tileOf("clip")!;
+		expect(tile.classList.contains("is-file")).toBe(true);
+		expect(tile.querySelector(".has-video-badge")).not.toBeNull();
+		expect(tile.querySelector(".mobile-explorer-video-badge")).not.toBeNull();
+		const length = tile.querySelector(".mobile-explorer-grid-duration");
+		expect(length?.textContent).toBe("2:05");
+		expect(length?.previousElementSibling?.classList.contains("mobile-explorer-grid-thumb")).toBe(true);
+		expect(length?.nextElementSibling?.classList.contains("mobile-explorer-grid-name")).toBe(true);
+	});
+
+	it("a note tile has no badge and no length", () => {
+		const note = tileOf("secret1")!;
+		expect(note.querySelector(".mobile-explorer-video-badge")).toBeNull();
+		expect(note.querySelector(".mobile-explorer-grid-duration")).toBeNull();
+		expect(vi.mocked(loadVideoDuration).mock.calls.map((c: any) => c[0].path)).not.toContain("A/secret1.md");
+	});
+
+	it("a failed read leaves the video tile with its badge and no length", () => {
+		const tile = tileOf("broken")!;
+		expect(tile.querySelector(".mobile-explorer-video-badge")).not.toBeNull();
+		expect(tile.querySelector(".mobile-explorer-grid-duration")).toBeNull();
+	});
+
+	it("the length is not added twice when the tile is drawn again", async () => {
+		view.onSettingsChanged();
+		await tick();
+		const tile = tileOf("clip")!;
+		expect(tile.querySelectorAll(".mobile-explorer-grid-duration")).toHaveLength(1);
 	});
 });

@@ -1055,6 +1055,18 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 }
 
 /* Long names wrap to two lines and are cut after that (#46), at every column count. */
+/* Length of a video tile, under its picture (#53). Logical edge keeps it right in RTL. */
+.mobile-explorer-grid-duration {
+	margin-top: 2px;
+	overflow: hidden;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smallest);
+	font-variant-numeric: tabular-nums;
+	line-height: 1.25;
+	text-align: end;
+	white-space: nowrap;
+}
+
 .mobile-explorer-grid-name {
 	margin-top: 2px;
 	overflow: hidden;

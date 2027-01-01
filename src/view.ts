@@ -2732,6 +2732,7 @@ export class MobileExplorerView extends ItemView {
 		);
 		if (content === "picture") this.showGridThumb(item, thumb, file, edge);
 		if (content === "excerpt") this.showGridExcerpt(item, thumb, file);
+		this.showGridDuration(item, thumb, file);
 		item.createDiv({ cls: "mobile-explorer-grid-name", text: file.basename });
 		setIcon(item.createDiv("mobile-explorer-grid-check"), "check");
 		this.renderPinMarker(item, file.path);
@@ -2743,6 +2744,20 @@ export class MobileExplorerView extends ItemView {
 		this.bindFileClick(item, file);
 		this.addContextMenu(item, file, true, true);
 		return item;
+	}
+
+	/**
+	 * A video tile shows its length under the picture once it is read (#53).
+	 * The line goes right after the picture, so a picture set later does not
+	 * remove it. Nothing shows for other files or when the read fails.
+	 */
+	private showGridDuration(item: HTMLElement, thumb: HTMLElement, file: TFile) {
+		if (!isVideoBadgeExtension(file.extension)) return;
+		this.showVideoDuration(item, file, (duration) => {
+			if (!item.isConnected || item.querySelector(".mobile-explorer-grid-duration")) return;
+			const line = item.createDiv({ cls: "mobile-explorer-grid-duration", text: duration });
+			thumb.after(line);
+		});
 	}
 
 	/**
