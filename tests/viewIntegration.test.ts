@@ -655,6 +655,55 @@ describe("Full Grid drag and drop (#48)", () => {
 	});
 });
 
+describe("Full Grid selection: pin, trash, move (#49)", () => {
+	beforeEach(async () => {
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		await enter("A");
+		Menu.last = null;
+		(view as any).plugin.setPinnedMany = vi.fn(async () => {});
+	});
+
+	it("trash from a tile selection asks with Obsidian's dialog, and Delete trashes it and leaves the mode", async () => {
+		view.enterSelectionMode(byPath("A/secret1.md"));
+		await tick();
+		trashButton().click();
+		await tick();
+		expect(prompted).toEqual(["A/secret1.md"]);
+		await answerPrompt(true);
+		expect(trashed).toEqual(["A/secret1.md"]);
+		expect(view.selectionMode).toBe(false);
+	});
+
+	it("Cancel on the trash dialog keeps the tile and the selection", async () => {
+		view.enterSelectionMode(byPath("A/secret1.md"));
+		await tick();
+		trashButton().click();
+		await tick();
+		await answerPrompt(false);
+		expect(trashed).toEqual([]);
+		expect(selected()).toEqual(["A/secret1.md"]);
+	});
+
+	it("pin from a tile selection pins that file and leaves the mode", async () => {
+		view.enterSelectionMode(byPath("A/secret1.md"));
+		await tick();
+		icon("pin")!.click();
+		await tick();
+		expect((view as any).plugin.setPinnedMany).toHaveBeenCalledWith(["A/secret1.md"], true);
+		expect(view.selectionMode).toBe(false);
+	});
+
+	it("move from a tile selection opens the move picker for that tile", async () => {
+		const move = vi.spyOn(view, "promptMove").mockImplementation(() => {});
+		view.enterSelectionMode(byPath("A/secret1.md"));
+		await tick();
+		icon("folder-input")!.click();
+		await tick();
+		expect(move).toHaveBeenCalledWith([byPath("A/secret1.md")]);
+	});
+});
+
 describe("In-list search (#8)", () => {
 	beforeEach(() => {
 		// Focus only counts for an element that is in the page.
