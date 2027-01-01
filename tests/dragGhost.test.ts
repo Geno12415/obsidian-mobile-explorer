@@ -16,6 +16,7 @@ import {
 	ghostRowWidthPx,
 	ghostTileShowsPicture,
 	ghostTopPx,
+	touchDragHoldsScroll,
 } from "../src/dragGhost";
 
 describe("grid drag ghost sizes", () => {
@@ -196,5 +197,61 @@ describe("row ghost top (1.0.88, #16)", () => {
 	it("never goes above the top margin or below the bottom margin", () => {
 		expect(ghostTopPx(0, h, 0, vh)).toBeGreaterThanOrEqual(8);
 		expect(ghostTopPx(vh + 50, h, headerBottom, vh)).toBe(vh - h - 8);
+	});
+});
+
+describe("row ghost stays above the finger (1.0.89)", () => {
+	// Phone numbers from the 1.0.88 screenshot, CSS px: the buttons row ends
+	// at 90, the subtitle line under it ends near 137, a 45 px ghost, and the
+	// first folder row is under a finger at about 189.
+	const buttonsBottom = 90;
+	const ghostH = 45;
+	const viewH = 640;
+
+	it("keeps the fixed 16 px gap above a finger on the first list rows", () => {
+		expect(ghostTopPx(189, ghostH, buttonsBottom, viewH)).toBe(189 - ghostH - 16);
+	});
+
+	it("keeps the gap for any finger that would not cover the buttons row", () => {
+		for (const y of [170, 200, 250, 400, 600]) {
+			expect(ghostTopPx(y, ghostH, buttonsBottom, viewH)).toBe(y - ghostH - 16);
+		}
+	});
+
+	it("flips below only when above would reach the buttons row", () => {
+		// Above would end at y - 61. It reaches the row plus the 8 px margin
+		// when y - 61 < 98, so y < 159.
+		expect(ghostTopPx(158, ghostH, buttonsBottom, viewH)).toBe(158 + 16);
+		expect(ghostTopPx(160, ghostH, buttonsBottom, viewH)).toBe(160 - ghostH - 16);
+	});
+
+	it("does not flip for the subtitle: only the buttons row bottom is passed in", () => {
+		// The 1.0.88 bug passed the whole header bottom (137) here, which
+		// flipped a finger at 189 to 205, under the finger. With the buttons
+		// row bottom (90) the same finger keeps the ghost above it.
+		expect(ghostTopPx(189, ghostH, 137, viewH)).toBe(189 + 16);
+		expect(ghostTopPx(189, ghostH, buttonsBottom, viewH)).toBe(128);
+	});
+});
+
+describe("list scroll lock during a row drag (1.0.89)", () => {
+	it("blocks the list from scrolling while the hold and the drag run", () => {
+		expect(touchDragHoldsScroll("pressed")).toBe(true);
+		expect(touchDragHoldsScroll("dragging")).toBe(true);
+	});
+
+	it("lets the list scroll before the hold completes and when idle", () => {
+		expect(touchDragHoldsScroll("idle")).toBe(false);
+		expect(touchDragHoldsScroll("pending")).toBe(false);
+	});
+});
+
+describe("row ghost width from one line (1.0.89)", () => {
+	it("a short title keeps its full one-line width plus the padding", () => {
+		expect(ghostFitWidthPx(60, 360)).toBe(60 + 2 * GHOST_ROW_PAD_PX);
+	});
+
+	it("a title longer than the cap is capped, then wraps inside", () => {
+		expect(ghostFitWidthPx(500, 360)).toBe(ghostRowCapPx(360));
 	});
 });

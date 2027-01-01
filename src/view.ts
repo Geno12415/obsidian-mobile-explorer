@@ -52,9 +52,9 @@ import {
 	GHOST_TILE_PX,
 	ghostPlan,
 	ghostFitWidthPx,
-	ghostRowWidthPx,
 	ghostTopPx,
 	ghostTileShowsPicture,
+	touchDragHoldsScroll,
 } from "./dragGhost";
 import {
 	invalidateNotePreview,
@@ -2971,8 +2971,9 @@ export class MobileExplorerView extends ItemView {
 				if (state === "idle") return;
 
 				// The hold completed: this gesture is ours, not a scroll or the
-				// swipe-back gesture.
-				if (e.cancelable) e.preventDefault();
+				// swipe-back gesture. The list must not scroll during the hold
+				// or the drag (1.0.89).
+				if (touchDragHoldsScroll(state) && e.cancelable) e.preventDefault();
 				e.stopPropagation();
 				if (state === "pressed") {
 					if (!canDrag || !movedFar(touch)) return;
@@ -3659,20 +3660,23 @@ export class MobileExplorerView extends ItemView {
 		// pinned to the right edge, i.e. the live offsetWidth read
 		// during the move was far smaller than the final box.
 		const { vw } = this.viewportSize(doc);
-		const naturalWidth = this.touchGhostEl.offsetWidth;
-		let width = isCount
-			? Math.max(1, naturalWidth)
-			: ghostRowWidthPx(naturalWidth, vw);
-		this.touchGhostEl.setCssStyles({ width: `${width}px` });
-		// 1.0.88 (#16): a title that wraps must not keep the full cap width
-		// (that left empty space on the right). Fit the box to the widest
-		// line the text really takes at that width.
-		if (!isCount) {
-			const widest = this.widestLinePx(this.touchGhostEl);
-			if (widest > 0) {
-				width = ghostFitWidthPx(widest, vw);
-				this.touchGhostEl.setCssStyles({ width: `${width}px` });
-			}
+		let width: number;
+		if (isCount) {
+			width = Math.max(1, this.touchGhostEl.offsetWidth);
+			this.touchGhostEl.setCssStyles({ width: `${width}px` });
+		} else {
+			// 1.0.89: measure the title on ONE line, with the box free to
+			// take the text's full width. Measuring the wrapped lines of a
+			// box that is already sized (1.0.88) fed a squeezed width back
+			// into the fit, so the box could stay narrow and wrap every
+			// word ("اتتع" in two lines in a 28 px box). The fit is then the
+			// one-line width, capped at 70% of the view, and only a title
+			// longer than the cap wraps.
+			this.touchGhostEl.setCssStyles({ width: "max-content", whiteSpace: "nowrap" });
+			const oneLine = this.widestLinePx(this.touchGhostEl);
+			this.touchGhostEl.setCssStyles({ whiteSpace: "" });
+			width = ghostFitWidthPx(oneLine, vw);
+			this.touchGhostEl.setCssStyles({ width: `${width}px` });
 		}
 		this.touchGhostWidth = width;
 		this.touchGhostHeight = this.touchGhostEl.offsetHeight || 36;
@@ -3720,9 +3724,13 @@ export class MobileExplorerView extends ItemView {
 			// never hides the ghost, and the gap does not grow with
 			// the ghost's height). 1.0.88 (#16): when that lands over the
 			// header buttons, the ghost goes below the finger instead.
-			const headerBottom = this.headerEl?.isConnected
-				? this.headerEl.getBoundingClientRect().bottom
-				: 0;
+			// 1.0.89: only the buttons row counts. The header's subtitle
+			// line under it is not a control, and counting it flipped the
+			// ghost under the finger for any finger near the top of the list.
+			const buttonRow = this.headerEl?.isConnected
+				? this.headerEl.querySelector<HTMLElement>(".mobile-explorer-title-row")
+				: null;
+			const headerBottom = buttonRow ? buttonRow.getBoundingClientRect().bottom : 0;
 			const top = ghostTopPx(y, gh, headerBottom, vh, 16, margin);
 			ghost.setCssStyles({
 				left: `${left}px`,

@@ -142,9 +142,19 @@ export function ghostFitWidthPx(widestLinePx: number, viewportPx: number): numbe
 }
 
 /**
+ * Whether a touch move must stop the list from scrolling (1.0.89). True while
+ * the long-press hold is on (pressed) and while a drag runs (dragging). Before
+ * the hold completes (idle, pending) the list may scroll as usual.
+ */
+export function touchDragHoldsScroll(state: "idle" | "pending" | "pressed" | "dragging"): boolean {
+	return state === "pressed" || state === "dragging";
+}
+
+/**
  * Top of a row ghost, CSS px (1.0.88, #16). Normally the ghost sits `gapPx`
- * above the finger. When that would put it over the header (the buttons
- * row), it sits below the finger instead, so the header buttons stay visible.
+ * above the finger. When that would put it over the header buttons row
+ * (1.0.89: pass the bottom of the buttons row only, not the subtitle under
+ * it), it sits below the finger instead, so the header buttons stay visible.
  * The result is clamped to the view.
  */
 export function ghostTopPx(
