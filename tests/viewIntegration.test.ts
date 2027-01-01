@@ -17,6 +17,8 @@ let leaf: any;
 // it open until a test answers, the way the real dialog waits for a click.
 let prompted: string[];
 let answerPending: ((ok: boolean) => Promise<void>) | null;
+// Metadata per file for the tag filter (#8). The default has no tags.
+let cacheOf: (f: any) => any = () => null;
 
 const tick = () => vi.advanceTimersByTimeAsync(500);
 
@@ -48,7 +50,7 @@ async function open() {
 		vault,
 		fileManager,
 		workspace: { onLayoutReady: (cb: () => void) => cb(), getActiveFile: () => null, getLeaf: () => leaf, on: () => ({}), trigger: () => {} },
-		metadataCache: { on: () => ({}), getFileCache: () => null },
+		metadataCache: { on: () => ({}), getFileCache: (f: any) => cacheOf(f) },
 	};
 	const plugin = {
 		settings,
@@ -111,6 +113,7 @@ beforeEach(async () => {
 	prompted = [];
 	answerPending = null;
 	failOn = null;
+	cacheOf = () => null;
 	settings = { sortOrder: "alphabetical", showRecents: true, shortcuts: [], counterMode: "current" };
 	await open();
 });
@@ -461,5 +464,87 @@ describe("Display size (#28)", () => {
 		view.onSettingsChanged();
 		await tick();
 		expect(names()).toEqual(before);
+	});
+});
+
+describe("In-list search (#8)", () => {
+	beforeEach(() => {
+		// Focus only counts for an element that is in the page.
+		document.body.appendChild(view.contentEl);
+	});
+	const input = () => $(".mobile-explorer-filter-input") as HTMLInputElement | null;
+	async function toggleSearch() {
+		icon("search")!.click();
+		await tick();
+	}
+	async function type(text: string) {
+		const el = input()!;
+		el.value = text;
+		el.dispatchEvent(new Event("input"));
+		await tick();
+	}
+
+	it("opens from the header with the keyboard focus on the input", async () => {
+		await enter("A");
+		await toggleSearch();
+		expect(input()).not.toBeNull();
+		expect(document.activeElement).toBe(input());
+	});
+
+	it("filters this folder's rows as you type", async () => {
+		await enter("A");
+		await toggleSearch();
+		await type("sec2");
+		expect(names()).toEqual(["secret2"]);
+	});
+
+	it("supports NOT and OR", async () => {
+		await enter("A");
+		await toggleSearch();
+		await type("secret -1");
+		expect(names()).toEqual(["secret2"]);
+		await type("1 | Sub");
+		expect(names().sort()).toEqual(["Sub", "secret1"]);
+	});
+
+	it("shows No matches, and the clear button brings the rows back", async () => {
+		await enter("A");
+		await toggleSearch();
+		await type("zzzz");
+		expect(names()).toEqual([]);
+		expect($(".mobile-explorer-empty")!.textContent).toBe("No matches");
+		($(".mobile-explorer-filter-clear") as HTMLElement).click();
+		await tick();
+		expect(input()!.value).toBe("");
+		expect(names()).toEqual(["Sub", "secret1", "secret2"]);
+	});
+
+	it("closing the filter shows every row again", async () => {
+		await enter("A");
+		await toggleSearch();
+		await type("sub");
+		expect(names()).toEqual(["Sub"]);
+		await toggleSearch();
+		expect(input()).toBeNull();
+		expect(names()).toEqual(["Sub", "secret1", "secret2"]);
+	});
+
+	it("resets when another folder is opened", async () => {
+		await enter("A");
+		await toggleSearch();
+		await type("secret1");
+		await enter("A/Sub");
+		expect(input()).toBeNull();
+		expect(names()).toEqual(["deep"]);
+	});
+
+	it("matches tags from the file's metadata", async () => {
+		cacheOf = (f: any) => (f.path === "A/secret2.md" ? { tags: [{ tag: "#work/2027" }] } : null);
+		await enter("A");
+		await toggleSearch();
+		await type("tag:#work");
+		expect(names()).toEqual(["secret2"]);
+		await type("tag:#home");
+		expect(names()).toEqual([]);
 	});
 });

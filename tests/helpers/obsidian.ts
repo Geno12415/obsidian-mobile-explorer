@@ -328,7 +328,7 @@ export const setIcon = (el: HTMLElement, id: string) => el.setAttribute("data-ic
 export const setTooltip = () => {};
 export const addIcon = () => {};
 export const debounce = (f: () => void) => Object.assign(() => f(), { cancel() {} });
-export const getAllTags = () => [];
+export const getAllTags = (cache: any) => (cache?.tags ?? []).map((t: any) => t.tag);
 export const parseFrontMatterAliases = () => null;
 export const loadPdfJs = async () => null;
 export const arrayBufferToBase64 = () => "";

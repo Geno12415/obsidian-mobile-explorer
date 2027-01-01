@@ -1390,3 +1390,27 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 .mobile-explorer-drag-ghost.has-title-lines-3 {
 	-webkit-line-clamp: 3;
 }
+
+/* --- In-list search filter (#8) --- */
+.mobile-explorer-filter-bar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 12px 8px;
+}
+
+.mobile-explorer-filter-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 1em;
+}
+
+.mobile-explorer-filter-clear {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	width: 32px;
+	height: 32px;
+	cursor: pointer;
+}
