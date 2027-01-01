@@ -15,7 +15,7 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - When the owner decides something, record it in his own words and with the date. If an earlier agent renumbered a list, record the decision against the item's NAME, not only its number (a renumbering once put wrong decisions in the docs).
 
 ### 0.2 GitHub features to use
-- **Issues** are the task list. One issue per member request, bug, or open question: title = short name, body = the request in plain words. Open it before starting work. A big request gets sub-issues (GitHub sub-issues; if they cannot be added, child issues listed in a task list in the parent, each with `Part of #<parent>`). Reference the issue in commits with `Refs #12`; the final commit of a series closes it with `Closes #12` (see 0.4).
+- **Issues** are the task list. Requests that are independent of each other (e.g. a keyboard bug) each get their own separate issue. Requests that are related (e.g. sort by type, manual order and the sort menu redesign) are GitHub sub-issues under one parent issue (e.g. "sort menu"); if sub-issues cannot be added, list the children in a task list in the parent, each with `Part of #<parent>`. Each issue: title = short name, body = the request in plain words. Open it before starting work. Reference the issue in commits with `Refs #12`; the final commit of a series closes it with `Closes #12` (see 0.4).
 - **Labels:** `feature`, `bug`, `in-progress`, `needs-device-test`, `approved`, `deferred`, `wont-do`, `needs-decision`, `docs`.
 - **Milestones** group a batch that ships together.
 - **Releases** are created by `.github/workflows/release.yml` only (see 0.4). Release notes must list what to test on the phone.
@@ -30,7 +30,7 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 
 ### 0.4 Branches and releases (overrides Part 5 below)
 - **All work goes directly on `main` (owner decision 2026-12-30).** No `next` branch, no feature branches, no PRs. Do not create branches; never delete branches you did not create; never force-push.
-- **One issue at a time, one release at the end (owner decision 2027-01-01).** Each member request gets its own issue (see 0.2); a big request gets sub-issues. Work the issues one at a time, in order; finish and verify one before starting the next. Commit per issue with `Refs #N` in the message.
+- **One issue at a time, one release at the end (owner decision 2027-01-01).** Each independent request gets its own issue, and related requests are sub-issues under one parent (see 0.2). Work the issues one at a time, in order; finish and verify one before starting the next. Commit per issue with `Refs #N` in the message.
 - Any push to `main` whose **last commit** has no `[skip ci]` triggers `release.yml`: it bumps the patch version, builds, tags, and publishes a GitHub Release with `main.js`, `manifest.json`, `styles.css`. **Never bump versions, tag, or create releases by hand.** Ignore the manual `gh release` steps in Part 5.
 - Intermediate commits are pushed with `[skip ci]` in the message, and only after `npm run lint`, `npm test` and `npm run build` pass locally.
 - The **final commit** of the series has no `[skip ci]`. It ends with one `Closes #N` line per issue in the series, so those issues close with the single release. Release notes list what to test on the phone.
