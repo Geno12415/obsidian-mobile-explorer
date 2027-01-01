@@ -50,6 +50,7 @@ import { allowImageFileThumb, allowMediaRowThumb, allowNoteImageThumbs } from ".
 import { loadMediaThumb, peekMediaThumb } from "./mediaThumbLoader";
 import {
 	gridCellShowsPicture,
+	isTilesMode,
 	normalizeViewMode,
 	splitForViewMode,
 } from "./viewMode";
@@ -2588,6 +2589,7 @@ export class MobileExplorerView extends ItemView {
 		// In "List + image grid" (#16) image and video files leave the rows and
 		// go to the grid at the end. Their order is the sort order already.
 		const mode = normalizeViewMode(this.plugin.settings.viewMode);
+		const tiles = isTilesMode(mode);
 		const { rows: files, grid: gridFiles } = splitForViewMode(
 			allFiles,
 			mode,
@@ -2621,7 +2623,9 @@ export class MobileExplorerView extends ItemView {
 			}
 		}
 
-		if (folders.length > 0) {
+		// In the full Grid (#43) folders are tiles in the grid below, so there is
+		// no Folders row section.
+		if (folders.length > 0 && !tiles) {
 			const section = target.createDiv("mobile-explorer-section");
 			if (allFiles.length > 0) {
 				section.createDiv({
@@ -2653,7 +2657,7 @@ export class MobileExplorerView extends ItemView {
 			}
 		}
 
-		if (gridFiles.length > 0) {
+		if (gridFiles.length > 0 || (tiles && folders.length > 0)) {
 			const grid = target.createDiv("mobile-explorer-section mobile-explorer-grid");
 			// Columns (#16) set the cell size; the picture is made at that size
 			// times the screen density, so it stays sharp (see gridLayout.ts).
@@ -2665,6 +2669,13 @@ export class MobileExplorerView extends ItemView {
 				activeWindow.devicePixelRatio
 			);
 			this.gridEdge = edge;
+			if (tiles) {
+				for (const folder of folders) {
+					const el = this.renderFolderTile(grid, folder);
+					if (track) this.itemEls.set(folder.path, el);
+					if (restorePath && folder.path === restorePath) restoreEl = el;
+				}
+			}
 			for (const file of gridFiles) {
 				const el = this.renderGridItem(grid, file, edge);
 				if (track) this.itemEls.set(file.path, el);
@@ -2853,6 +2864,32 @@ export class MobileExplorerView extends ItemView {
 		const chevron = item.createDiv("mobile-explorer-item-chevron");
 		setIcon(chevron, "chevron-right");
 
+		this.bindFolderItem(item, folder);
+		return item;
+	}
+
+	/**
+	 * A folder as a tile in the full Grid (#43). Same tap, selection, drag,
+	 * drop and menu as the folder row; only the look differs.
+	 */
+	private renderFolderTile(container: HTMLElement, folder: TFolder): HTMLElement {
+		const item = container.createDiv({
+			cls: "mobile-explorer-grid-item is-folder",
+		});
+		const thumb = item.createDiv("mobile-explorer-grid-thumb");
+		setIcon(thumb.createDiv("mobile-explorer-grid-icon"), "folder");
+		item.createDiv({ cls: "mobile-explorer-grid-name", text: folder.name });
+		setIcon(item.createDiv("mobile-explorer-grid-check"), "check");
+		this.renderPinMarker(item, folder.path);
+		if (this.isDesktop) {
+			setTooltip(item, folder.name, { placement: "top" });
+		}
+		this.bindFolderItem(item, folder);
+		return item;
+	}
+
+	/** Tap, selection, drag, drop and menu for a folder row or folder tile. */
+	private bindFolderItem(item: HTMLElement, folder: TFolder) {
 		item.addEventListener("click", (e) => {
 			if (this.longPressTriggered) {
 				this.longPressTriggered = false;
@@ -2878,7 +2915,6 @@ export class MobileExplorerView extends ItemView {
 		});
 
 		this.addContextMenu(item, folder, true);
-		return item;
 	}
 
 	/** The pin icon on a pinned note or folder row (folders since 1.0.87). */

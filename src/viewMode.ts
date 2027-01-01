@@ -6,10 +6,11 @@ import { mediaThumbKind } from "./mediaThumb";
 
 /**
  * "list" is the plain row list (default). "grid" is "List + image grid":
- * image and video files leave the rows and sit in a 3-column grid at the end
- * of the folder. A card "grid" mode is not built yet, so it is not a value here.
+ * image and video files leave the rows and sit in a grid at the end of the
+ * folder. "tiles" is the full Grid (#43): folders and notes are tiles too, in
+ * the same grid, so nothing is a row.
  */
-export type ViewMode = "list" | "grid";
+export type ViewMode = "list" | "grid" | "tiles";
 
 export const DEFAULT_VIEW_MODE: ViewMode = "list";
 
@@ -25,7 +26,13 @@ export const DEFAULT_THUMBNAIL_LEVEL: ThumbnailLevel = 2;
 export type ThumbnailKind = "image" | "video" | "pdf";
 
 export function normalizeViewMode(value: unknown): ViewMode {
-	return value === "grid" ? "grid" : "list";
+	if (value === "grid" || value === "tiles") return value;
+	return "list";
+}
+
+/** True for the full Grid (#43), where folders and notes are tiles too. */
+export function isTilesMode(mode: ViewMode): boolean {
+	return mode === "tiles";
 }
 
 export function normalizeThumbnailLevel(value: unknown): ThumbnailLevel {
@@ -62,6 +69,7 @@ export function splitForViewMode<T>(
 	mode: ViewMode,
 	extensionOf: (item: T) => string | null
 ): { rows: T[]; grid: T[] } {
+	if (mode === "tiles") return { rows: [], grid: [...items] };
 	if (mode !== "grid") return { rows: [...items], grid: [] };
 	const rows: T[] = [];
 	const grid: T[] = [];

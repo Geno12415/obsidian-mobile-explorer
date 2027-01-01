@@ -167,6 +167,7 @@ export class SortPanel {
 		const choices: { value: ViewMode; label: string; icon: string }[] = [
 			{ value: "list", label: "List", icon: "list" },
 			{ value: "grid", label: "List + image grid", icon: LIST_THUMBS_ICON_ID },
+			{ value: "tiles", label: "Grid", icon: "layout-grid" },
 		];
 		for (const choice of choices) {
 			const on = choice.value === active;

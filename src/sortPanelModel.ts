@@ -138,7 +138,7 @@ export function columnChoices(): number[] {
 
 /** The Columns row is shown only while "List + image grid" is the view (1.0.90). */
 export function columnsRowVisible(mode: ViewMode): boolean {
-	return mode === "grid";
+	return mode === "grid" || mode === "tiles";
 }
 
 /** Id of the icon for the "List + image grid" view: list rows with small square thumbnails. */
