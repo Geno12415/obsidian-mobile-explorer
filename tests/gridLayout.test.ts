@@ -136,3 +136,22 @@ describe("thumbCacheKey and class name", () => {
 		expect(gridColumnsClass(undefined as unknown as number)).toBe("mobile-explorer-grid-cols-3");
 	});
 });
+
+// Full Grid columns (#46): every column count 2 to 5 keeps a usable cell, and
+// the display size does not enter the tile size.
+import { gridCellCssWidth as cellWidthForTiles } from "../src/gridLayout";
+describe("full Grid columns and long names (#46)", () => {
+	it("makes each cell narrower as the column count goes up, on a phone width", () => {
+		const widths = [2, 3, 4, 5].map((cols) => cellWidthForTiles(360, cols));
+		for (let i = 1; i < widths.length; i++) {
+			expect(widths[i]).toBeLessThan(widths[i - 1]);
+		}
+		// Even at 5 columns a cell is wide enough for a short word.
+		expect(widths[3]).toBeGreaterThan(60);
+	});
+
+	it("gives the 5-column cell the same picture rule as the others", () => {
+		expect(gridPictureCssEdge(360, 5)).toBeGreaterThan(40);
+		expect(gridPictureCssEdge(360, 2)).toBeGreaterThan(gridPictureCssEdge(360, 5));
+	});
+});

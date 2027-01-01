@@ -3,6 +3,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import * as fake from "./helpers/obsidian";
 import { MobileExplorerView } from "../src/view";
+import { gridColumnsClass } from "../src/gridLayout";
 
 const { Menu, Modal, MarkdownView, TFile, TFolder, Vault, notices, Platform } = fake;
 
@@ -511,6 +512,21 @@ describe("Full Grid tiles: note text (#44, #45)", () => {
 		await enter("A");
 		expect(view.contentEl.querySelector(".mobile-explorer-grid-excerpt")).toBeNull();
 		expect(view.contentEl.querySelector(".mobile-explorer-grid-icon")).not.toBeNull();
+	});
+});
+
+describe("Full Grid columns (#46)", () => {
+	it("uses the Columns setting for tiles, and the display size does not change them", async () => {
+		settings.viewMode = "tiles";
+		settings.gridColumns = 5;
+		view.onSettingsChanged();
+		await enter("A");
+		expect($(".mobile-explorer-grid")!.classList.contains(gridColumnsClass(5))).toBe(true);
+		settings.displaySize = 1;
+		view.onSettingsChanged();
+		await tick();
+		expect($(".mobile-explorer-grid")!.classList.contains(gridColumnsClass(5))).toBe(true);
+		expect($(".mobile-explorer-grid-name")).not.toBeNull();
 	});
 });
 
