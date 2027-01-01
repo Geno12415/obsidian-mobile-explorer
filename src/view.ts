@@ -49,6 +49,7 @@ import {
 import { allowImageFileThumb, allowMediaRowThumb, allowNoteImageThumbs } from "./thumbGate";
 import { loadMediaThumb, peekMediaThumb } from "./mediaThumbLoader";
 import { tileContentFor } from "./fullGrid";
+import { gridChunkRanges } from "./gridChunks";
 import {
 	isTilesMode,
 	normalizeViewMode,
@@ -122,6 +123,15 @@ export const VIEW_TYPE = "mobile-explorer";
 
 // History entry marking the Recents view. NUL can never appear in a vault
 // path, so it can't collide with a real folder.
+/** Runs the next chunk of a big grid after the frame is drawn (#54). */
+function nextFrame(run: () => void): void {
+	if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+		window.requestAnimationFrame(() => run());
+	} else {
+		window.setTimeout(run, 0);
+	}
+}
+
 const RECENTS_LOCATION = "\u0000recents";
 /**
  * Obsidian's mobile drawer vault-name header. The class changed across
@@ -197,6 +207,8 @@ export class MobileExplorerView extends ItemView {
 	private previewWaiters = new Map<Element, () => void>();
 	// Grid pictures (#16) load only for cells on screen, like note previews.
 	private gridObserver: IntersectionObserver | null = null;
+	/** Tiles of a big grid that are not drawn yet (#54); the selection keeps them. */
+	private pendingGridPaths = new Set<string>();
 	private gridWaiters = new Map<HTMLElement, () => void>();
 	private gridVisible = new Set<HTMLElement>();
 	private draggedPaths: string[] = [];
@@ -2284,7 +2296,7 @@ export class MobileExplorerView extends ItemView {
 	private syncSelection() {
 		if (this.draggedPaths.length > 0) return;
 		for (const path of this.selectedPaths) {
-			if (!this.itemEls.has(path)) this.selectedPaths.delete(path);
+			if (!this.itemEls.has(path) && !this.pendingGridPaths.has(path)) this.selectedPaths.delete(path);
 		}
 		if (!this.selectionMode) return;
 		if (this.selectedPaths.size === 0) this.exitSelectionMode();
@@ -2598,7 +2610,10 @@ export class MobileExplorerView extends ItemView {
 		// can be updated without a full re-render. Transient lists (swipe,
 		// animation) are excluded.
 		const track = target === this.listEl;
-		if (track) this.itemEls.clear();
+		if (track) {
+			this.itemEls.clear();
+			this.pendingGridPaths.clear();
+		}
 		if (track) this.resetPreviewObserver();
 		const children = this.visibleChildren(folder);
 
@@ -2682,32 +2697,56 @@ export class MobileExplorerView extends ItemView {
 		}
 
 		if (gridFiles.length > 0 || (tiles && folders.length > 0)) {
-			const grid = target.createDiv("mobile-explorer-section mobile-explorer-grid");
-			// Columns (#16) set the cell size; the picture is made at that size
-			// times the screen density, so it stays sharp (see gridLayout.ts).
-			const columns = normalizeGridColumns(this.plugin.settings.gridColumns);
-			grid.addClass(gridColumnsClass(columns));
-			const edge = gridPictureBucket(
-				grid.clientWidth,
-				columns,
-				activeWindow.devicePixelRatio
-			);
-			this.gridEdge = edge;
-			if (tiles) {
-				for (const folder of folders) {
-					const el = this.renderFolderTile(grid, folder);
-					if (track) this.itemEls.set(folder.path, el);
-					if (restorePath && folder.path === restorePath) restoreEl = el;
-				}
-			}
-			for (const file of gridFiles) {
-				const el = this.renderGridItem(grid, file, edge);
-				if (track) this.itemEls.set(file.path, el);
-				if (restorePath && file.path === restorePath) restoreEl = el;
-			}
+			this.renderGridBlock(target, tiles ? [...folders, ...gridFiles] : gridFiles, track, restorePath);
 		}
 
 		if (restoreEl) this.highlightItem(restoreEl);
+	}
+
+	/**
+	 * One grid block (#16, #43). Tiles are drawn in chunks (#54): the first
+	 * screens at once, then a chunk per frame, so a big folder opens at once and
+	 * scrolling stays smooth. A block that has left the screen (the list was drawn
+	 * again) stops drawing. A restored item is highlighted once it is drawn.
+	 */
+	private renderGridBlock(target: HTMLElement, items: (TFile | TFolder)[], track: boolean, restorePath?: string) {
+		const grid = target.createDiv("mobile-explorer-section mobile-explorer-grid");
+		// Columns (#16) set the cell size; the picture is made at that size
+		// times the screen density, so it stays sharp (see gridLayout.ts).
+		const columns = normalizeGridColumns(this.plugin.settings.gridColumns);
+		grid.addClass(gridColumnsClass(columns));
+		const edge = gridPictureBucket(grid.clientWidth, columns, activeWindow.devicePixelRatio);
+		this.gridEdge = edge;
+		if (track) for (const item of items) this.pendingGridPaths.add(item.path);
+		const drawRange = ([start, end]: [number, number]) => {
+			for (let i = start; i < end; i++) {
+				const item = items[i];
+				if (!item) continue;
+				const el = item instanceof TFolder
+					? this.renderFolderTile(grid, item)
+					: this.renderGridItem(grid, item, edge);
+				if (track) {
+					this.itemEls.set(item.path, el);
+					this.pendingGridPaths.delete(item.path);
+				}
+				if (restorePath && item.path === restorePath) this.highlightItem(el);
+			}
+		};
+		const [first, ...rest] = gridChunkRanges(items.length);
+		if (first) drawRange(first);
+		const drawFrom = (k: number) => {
+			const range = rest[k];
+			if (!range) return;
+			nextFrame(() => {
+				if (!grid.isConnected) {
+					for (const item of items) this.pendingGridPaths.delete(item.path);
+					return;
+				}
+				drawRange(range);
+				drawFrom(k + 1);
+			});
+		};
+		drawFrom(0);
 	}
 
 	// --- List + image grid (#16) ---
