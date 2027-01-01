@@ -67,6 +67,7 @@ async function open() {
 		settings,
 		getHomeFolder: () => vault.getRoot(),
 		pinnedSet: () => new Set<string>(),
+		trackNewNote: () => {},
 		isPinned: () => false,
 		// Same as the plugin: store the folder's order, then redraw (1.0.92).
 		setManualOrder: async (key: string, order: string[]) => {

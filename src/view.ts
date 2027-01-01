@@ -3796,6 +3796,7 @@ export class MobileExplorerView extends ItemView {
 							this.plugin.settings.newNoteTitles
 						);
 						const newFile = await this.app.vault.create(path, content);
+						this.plugin.trackNewNote(newFile.path);
 						await this.openNewNote(newFile, content);
 					})
 			);
@@ -4671,6 +4672,7 @@ export class MobileExplorerView extends ItemView {
 			this.plugin.settings.newNoteTitles
 		);
 		const file = await this.app.vault.create(path, content);
+		this.plugin.trackNewNote(file.path);
 		await this.openNewNote(file, content);
 	}
 

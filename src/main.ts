@@ -42,6 +42,7 @@ import { printNote } from "./print";
 import { CUSTOM_ICON_SVG } from "./fileType";
 import { LIST_THUMBS_ICON_ID, LIST_THUMBS_ICON_SVG } from "./sortPanelModel";
 import { autoRenameTarget, firstHeading, isDefaultNoteName } from "./autoRename";
+import { isTrashableEmptyNote } from "./emptyNotes";
 import { migrateSettings } from "./settingsMigration";
 import {
 	DEFAULT_GRID_COLUMNS,
@@ -139,6 +140,10 @@ interface MobileExplorerSettings {
 	// Show the last modified date and time at the top of each note (#7).
 	// Display only, off by default; never writes to any file.
 	showLastModified: boolean;
+	// Notes the plugin made that are left empty and still Untitled go to the
+	// trash once the user moves off them (#59). On by default; never touches
+	// a note with any text, and never a note open in an editor.
+	autoDeleteEmptyNotes: boolean;
 }
 
 const DEFAULT_SETTINGS: MobileExplorerSettings = {
@@ -172,10 +177,15 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	showNotePreviewAliases: true,
 	newNoteTitles: true,
 	showLastModified: false,
+	autoDeleteEmptyNotes: true,
 };
 
 // Wait this long after the last keystroke before renaming (#24).
 const AUTO_RENAME_DELAY_MS = 2000;
+
+// Wait this long after a new note is left before checking it for trash (#59),
+// so a save that was still pending reaches the disk first.
+const EMPTY_NOTE_LEAVE_DELAY_MS = 2500;
 
 // The home folder is stored per device (in localStorage, not data.json) so
 // each device can treat a different folder as the top of the explorer.
@@ -220,6 +230,11 @@ export default class MobileExplorerPlugin extends Plugin {
 
 	// Pending auto-rename timers (#24), keyed by note path.
 	private autoRenameTimers = new Map<string, number>();
+
+	// Notes made by this plugin in this session (#59), waiting to see whether
+	// the user leaves them empty, and the pending checks for them.
+	private newNotePaths = new Set<string>();
+	private emptyNoteTimers = new Map<string, number>();
 
 	// Coalesce the bursts of leaf/layout/file events around navigation and
 	// mode switches into one banner pass (pattern: Obsidian-Running-Head).
@@ -393,6 +408,18 @@ export default class MobileExplorerPlugin extends Plugin {
 					this.scheduleAutoRename(file.path);
 			})
 		);
+		// Empty untitled notes (#59): checked when the user moves off a note.
+		this.registerEvent(
+			this.app.workspace.on("file-open", () => this.checkLeftNewNotes())
+		);
+		this.registerEvent(
+			this.app.workspace.on("active-leaf-change", () =>
+				this.checkLeftNewNotes()
+			)
+		);
+		this.registerEvent(
+			this.app.workspace.on("layout-change", () => this.checkLeftNewNotes())
+		);
 		// Reading mode renders sections asynchronously and can drop the
 		// banner; re-inject when a rendered section has no banner above it.
 		this.registerMarkdownPostProcessor((el) => {
@@ -420,6 +447,9 @@ export default class MobileExplorerPlugin extends Plugin {
 	onunload() {
 		for (const id of this.autoRenameTimers.values()) window.clearTimeout(id);
 		this.autoRenameTimers.clear();
+		for (const id of this.emptyNoteTimers.values()) window.clearTimeout(id);
+		this.emptyNoteTimers.clear();
+		this.newNotePaths.clear();
 		this.refreshModifiedBanners.cancel();
 		updateModifiedBanners(this.app, false);
 		clearNotePreviewCache();
@@ -483,6 +513,62 @@ export default class MobileExplorerPlugin extends Plugin {
 			await this.app.fileManager.renameFile(file, `${dir}${target}.md`);
 		} catch (err) {
 			console.error("Mobile Explorer: could not rename note", err);
+		}
+	}
+
+	/** Remember a note the plugin just made, so an empty one can be cleaned up (#59). */
+	trackNewNote(path: string) {
+		this.newNotePaths.add(path);
+	}
+
+	/** True while the note is open in any markdown editor. */
+	private isOpenInEditor(path: string): boolean {
+		return this.app.workspace
+			.getLeavesOfType("markdown")
+			.some(
+				(leaf) =>
+					leaf.view instanceof MarkdownView && leaf.view.file?.path === path
+			);
+	}
+
+	/**
+	 * After the user moves off a tracked note (opens another note, or closes
+	 * this one), start a short wait for each tracked note that is no longer in
+	 * an editor. The wait lets a pending save reach the disk first.
+	 */
+	private checkLeftNewNotes() {
+		if (this.newNotePaths.size === 0) return;
+		for (const path of this.newNotePaths) {
+			if (this.emptyNoteTimers.has(path) || this.isOpenInEditor(path)) continue;
+			this.emptyNoteTimers.set(
+				path,
+				window.setTimeout(() => {
+					this.emptyNoteTimers.delete(path);
+					void this.trashIfLeftEmpty(path);
+				}, EMPTY_NOTE_LEAVE_DELAY_MS)
+			);
+		}
+	}
+
+	/**
+	 * Move a tracked note to the trash when it is still empty and still named
+	 * Untitled (#59). Uses the user's own deleted-files setting. A note that
+	 * was opened again meanwhile stays tracked for the next time it is left.
+	 */
+	private async trashIfLeftEmpty(path: string) {
+		if (!this.newNotePaths.has(path) || this.isOpenInEditor(path)) return;
+		this.newNotePaths.delete(path);
+		if (!this.settings.autoDeleteEmptyNotes) return;
+		const file = this.app.vault.getFileByPath(path);
+		if (!file) return;
+		const content = await this.app.vault.cachedRead(file);
+		if (!isTrashableEmptyNote(file.basename, content)) return;
+		// Checked again after the read: the note may have been opened meanwhile.
+		if (this.isOpenInEditor(path)) return;
+		try {
+			await this.app.fileManager.trashFile(file);
+		} catch (err) {
+			console.error("Mobile Explorer: could not trash empty note", err);
 		}
 	}
 
@@ -565,7 +651,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		this.settings.viewMode = normalizeViewMode(this.settings.viewMode);
 		this.settings.gridColumns = normalizeGridColumns(this.settings.gridColumns);
 		if (typeof this.settings.pictureGridInOrder !== "boolean") this.settings.pictureGridInOrder = false;
-		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "newNoteTitles"] as const) {
+		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "newNoteTitles", "autoDeleteEmptyNotes"] as const) {
 			if (typeof this.settings[key] !== "boolean") this.settings[key] = true;
 		}
 		if (typeof this.settings.showLastModified !== "boolean")
@@ -1185,6 +1271,23 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.newNoteTitles)
 					.onChange(async (value) => {
 						this.plugin.settings.newNoteTitles = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Delete empty untitled notes")
+			.setDesc(
+				"A new note that you leave while it is still empty and still named " +
+					"Untitled goes to the trash (your deleted-files setting decides " +
+					"how). Notes with any text are never deleted, and a note still " +
+					"open in an editor is never deleted. Turn off to keep empty notes."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.autoDeleteEmptyNotes)
+					.onChange(async (value) => {
+						this.plugin.settings.autoDeleteEmptyNotes = value;
 						await this.plugin.saveSettings();
 					})
 			);
