@@ -3,6 +3,7 @@ import {
 	allRowsSelected,
 	dragActionZones,
 	headerVariant,
+	navigationKeepsSelection,
 	selectionPinPlan,
 	type SelectionEntry,
 } from "../src/selection";
@@ -84,5 +85,20 @@ describe("drag drop buttons (#16, 1.0.84)", () => {
 	});
 	it("have no pin button when only folders are dragged", () => {
 		expect(dragActionZones(false)).toEqual(["move", "trash"]);
+	});
+});
+
+describe("navigation keeps selection (#16, 1.0.85)", () => {
+	it("keeps the selection on a spring navigation during a drag", () => {
+		expect(navigationKeepsSelection(true, true)).toBe(true);
+	});
+	it("clears the selection on a user navigation, even during a drag", () => {
+		expect(navigationKeepsSelection(false, true)).toBe(false);
+	});
+	it("clears the selection on a user navigation outside a drag", () => {
+		expect(navigationKeepsSelection(false, false)).toBe(false);
+	});
+	it("clears the selection on a spring outside a drag", () => {
+		expect(navigationKeepsSelection(true, false)).toBe(false);
 	});
 });

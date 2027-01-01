@@ -64,6 +64,7 @@ import {
 	allRowsSelected,
 	dragActionZones,
 	headerVariant,
+	navigationKeepsSelection,
 	selectionPinPlan,
 } from "./selection";
 import { ConfirmTrashModal } from "./confirmTrash";
@@ -1379,13 +1380,19 @@ export class MobileExplorerView extends ItemView {
 
 	// --- Navigation ---
 
-	private setFolder(folder: TFolder, restorePath?: string) {
+	/**
+	 * Shows a folder. Clears the selection unless keepSelection is set, which
+	 * only a spring navigation during a drag does (#16, 1.0.85).
+	 */
+	private setFolder(folder: TFolder, restorePath?: string, keepSelection = false) {
 		if (this.showingRecents || folder.path !== this.currentFolder.path) {
 			this.recordHistory();
 		}
 		this.showingRecents = false;
-		this.selectedPaths.clear();
-		this.selectionMode = false;
+		if (!keepSelection) {
+			this.selectedPaths.clear();
+			this.selectionMode = false;
+		}
 		this.currentFolder = folder;
 		this.renderHeader();
 		this.renderList(restorePath);
@@ -1402,7 +1409,7 @@ export class MobileExplorerView extends ItemView {
 		this.navForwardStack.length = 0;
 	}
 
-	private navigateToParent() {
+	private navigateToParent(spring = false) {
 		if (this.isAnimating) return;
 		if (this.showingRecents) {
 			this.animateTransition("back", () => {
@@ -1416,15 +1423,17 @@ export class MobileExplorerView extends ItemView {
 		const parent = this.parentForNav();
 		if (!parent) return;
 		const returnTo = this.currentFolder.path;
+		const keepSelection = navigationKeepsSelection(spring, this.draggedPaths.length > 0);
 		this.animateTransition("back", () => {
-			this.setFolder(parent, returnTo);
+			this.setFolder(parent, returnTo, keepSelection);
 		});
 	}
 
-	private enterFolder(folder: TFolder) {
+	private enterFolder(folder: TFolder, spring = false) {
 		if (this.isAnimating) return;
+		const keepSelection = navigationKeepsSelection(spring, this.draggedPaths.length > 0);
 		this.animateTransition("forward", () => {
-			this.setFolder(folder);
+			this.setFolder(folder, undefined, keepSelection);
 		});
 	}
 
@@ -2560,7 +2569,7 @@ export class MobileExplorerView extends ItemView {
 		this.setupDropZone(item, {
 			canDrop: () => this.canDropInto(folder),
 			onDrop: () => void this.moveItemsToFolder(this.draggedPaths, folder),
-			springNavigate: () => this.enterFolder(folder),
+			springNavigate: () => this.enterFolder(folder, true),
 		});
 
 		this.addContextMenu(item, folder, true);
@@ -3840,7 +3849,7 @@ export class MobileExplorerView extends ItemView {
 				);
 			},
 			onDrop: () => this.onZoneDrop("back"),
-			springNavigate: () => this.navigateToParent(),
+			springNavigate: () => this.navigateToParent(true),
 			springDelay: 450,
 			springOnce: true,
 		};
@@ -3979,7 +3988,12 @@ export class MobileExplorerView extends ItemView {
 				new Notice(`Could not move "${f.name}"`);
 			}
 		}
-		if (moved > 0) this.clearSelection();
+		// A completed move ends the selection, including a selection kept
+		// through a spring navigation (#16, 1.0.85).
+		if (moved > 0) {
+			this.clearSelection();
+			if (this.selectionMode) this.exitSelectionMode();
+		}
 	}
 
 	// --- File operations ---

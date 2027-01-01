@@ -66,3 +66,12 @@ export function headerVariant(selectionMode: boolean, dragging: boolean): Header
 export function dragActionZones(pinAvailable: boolean): DragZone[] {
 	return pinAvailable ? ["move", "pin", "trash"] : ["move", "trash"];
 }
+
+/**
+ * Whether a navigation keeps the selection (#16, 1.0.85). Only a spring
+ * navigation during a drag keeps it, so the selection bar and its drop
+ * buttons stay for the whole drag. Every other navigation clears it, as before.
+ */
+export function navigationKeepsSelection(spring: boolean, dragging: boolean): boolean {
+	return spring && dragging;
+}
