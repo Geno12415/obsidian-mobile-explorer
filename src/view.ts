@@ -49,8 +49,9 @@ import {
 import { allowImageFileThumb, allowMediaRowThumb, allowNoteImageThumbs } from "./thumbGate";
 import { loadMediaThumb, peekMediaThumb } from "./mediaThumbLoader";
 import { tileContentFor } from "./fullGrid";
-import { gridChunkRanges } from "./gridChunks";
+import { gridChunkRanges, sortRuns } from "./gridChunks";
 import {
+	isGridMediaExtension,
 	isTilesMode,
 	normalizeViewMode,
 	splitForViewMode,
@@ -2629,11 +2630,16 @@ export class MobileExplorerView extends ItemView {
 		// go to the grid at the end. Their order is the sort order already.
 		const mode = normalizeViewMode(this.plugin.settings.viewMode);
 		const tiles = isTilesMode(mode);
-		const { rows: files, grid: gridFiles } = splitForViewMode(
-			allFiles,
-			mode,
-			(file) => file.extension
-		);
+		// "Pictures in the list order" (#50, off by default): in List + image
+		// grid the pictures stay between the note rows in sort order, as grid
+		// blocks, instead of all going to the end.
+		const inOrder = mode === "grid" && !!this.plugin.settings.pictureGridInOrder;
+		const { rows: files, grid: gridFiles } = inOrder
+			? {
+				rows: allFiles.filter((file) => !isGridMediaExtension(file.extension)),
+				grid: [] as TFile[],
+			}
+			: splitForViewMode(allFiles, mode, (file) => file.extension);
 		// Pinned notes go in their own section above the folders when the
 		// "Pinned notes above folders" option is on (#14).
 		const { pinnedNotes, otherNotes } = splitPinnedNotes(
@@ -2680,7 +2686,33 @@ export class MobileExplorerView extends ItemView {
 			}
 		}
 
-		if (otherNotes.length > 0) {
+		if (inOrder) {
+			const otherSet = new Set(otherNotes.map((file) => file.path));
+			const ordered = allFiles.filter(
+				(file) => isGridMediaExtension(file.extension) || otherSet.has(file.path)
+			);
+			let labelled = folders.length > 0 || pinnedNotes.length > 0;
+			for (const run of sortRuns(ordered, (file) => isGridMediaExtension(file.extension))) {
+				if (run.picture) {
+					this.renderGridBlock(target, run.items, track, restorePath);
+					continue;
+				}
+				const section = target.createDiv("mobile-explorer-section");
+				if (labelled) {
+					section.createDiv({
+						cls: "mobile-explorer-section-label",
+						text: "Notes",
+					});
+				}
+				labelled = false;
+				const card = section.createDiv("mobile-explorer-section-card");
+				for (const file of run.items) {
+					const el = this.renderFileItem(card, file);
+					if (track) this.itemEls.set(file.path, el);
+					if (restorePath && file.path === restorePath) restoreEl = el;
+				}
+			}
+		} else if (otherNotes.length > 0) {
 			const section = target.createDiv("mobile-explorer-section");
 			if (folders.length > 0 || pinnedNotes.length > 0) {
 				section.createDiv({

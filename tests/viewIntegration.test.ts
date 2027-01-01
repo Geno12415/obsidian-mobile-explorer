@@ -1083,3 +1083,89 @@ describe("Full Grid big folders and keyboard (#54, #55)", () => {
 		expect(rule(".mobile-explorer-grid-item > .mobile-explorer-item-pin")).not.toMatch(/\bright:/);
 	});
 });
+
+describe("Pictures in the list order (#50)", () => {
+	// Lists the blocks of the live list in order: a note card shows its names,
+	// a grid block shows "grid" and its names, a section label shows its text.
+	function blocks(): string[] {
+		const out: string[] = [];
+		for (const child of [...view.listEl.children] as HTMLElement[]) {
+			if (child.classList.contains("mobile-explorer-grid")) {
+				const names = [...child.querySelectorAll(".mobile-explorer-grid-name")].map((el) => el.textContent);
+				out.push(`grid:${names.join(",")}`);
+				continue;
+			}
+			const label = child.querySelector(".mobile-explorer-section-label")?.textContent;
+			const rows = [...child.querySelectorAll(".mobile-explorer-item-name")].map((el) => el.textContent);
+			out.push(`${label ? `[${label}] ` : ""}${rows.join(",")}`);
+		}
+		return out;
+	}
+	beforeEach(() => {
+		for (const p of ["Pics/a.md", "Pics/b.png", "Pics/c.png", "Pics/d.md"]) vault.add(p);
+		settings.viewMode = "grid";
+	});
+
+	it("keeps the pictures at the end by default (off)", async () => {
+		view.onSettingsChanged();
+		await enter("Pics");
+		expect(blocks()).toEqual(["a,d", "grid:b,c"]);
+	});
+
+	it("puts the pictures between the notes in sort order when on", async () => {
+		settings.pictureGridInOrder = true;
+		view.onSettingsChanged();
+		await enter("Pics");
+		expect(blocks()).toEqual(["a", "grid:b,c", "d"]);
+	});
+
+	it("labels only the first note card when a folder is above", async () => {
+		vault.add("Pics/Sub/");
+		settings.pictureGridInOrder = true;
+		view.onSettingsChanged();
+		await enter("Pics");
+		expect(blocks()[0]).toContain("[Folders]");
+		expect(blocks().slice(1)).toEqual(["[Notes] a", "grid:b,c", "d"]);
+	});
+
+	it("follows the sort order across the pictures", async () => {
+		settings.pictureGridInOrder = true;
+		settings.sortOrder = "alphabeticalReverse";
+		view.onSettingsChanged();
+		view.setFolder(byPath("Pics"));
+		await tick();
+		expect(blocks()).toEqual(["d", "grid:c,b", "a"]);
+	});
+
+	it("does not change the list or the tiles view", async () => {
+		settings.pictureGridInOrder = true;
+		settings.viewMode = "list";
+		view.onSettingsChanged();
+		await enter("Pics");
+		expect(view.contentEl.querySelector(".mobile-explorer-grid")).toBeNull();
+		expect(names()).toEqual(expect.arrayContaining(["a", "b", "c", "d"]));
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		await enter("/");
+		await enter("Pics");
+		expect(view.contentEl.querySelectorAll(".mobile-explorer-grid-item")).toHaveLength(4);
+	});
+
+	it("redraws when the setting changes", async () => {
+		view.onSettingsChanged();
+		await enter("Pics");
+		expect(blocks()).toEqual(["a,d", "grid:b,c"]);
+		settings.pictureGridInOrder = true;
+		view.onSettingsChanged();
+		await tick();
+		expect(blocks()).toEqual(["a", "grid:b,c", "d"]);
+	});
+
+	it("keeps the setting off by default in the plugin code", async () => {
+		const { readFileSync } = await import("node:fs");
+		const { resolve } = await import("node:path");
+		const src = readFileSync(resolve(__dirname, "../src/main.ts"), "utf8");
+		expect(src).toContain("pictureGridInOrder: false,");
+		expect(src).toContain('if (typeof this.settings.pictureGridInOrder !== "boolean") this.settings.pictureGridInOrder = false;');
+	});
+});

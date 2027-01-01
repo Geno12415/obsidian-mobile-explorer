@@ -120,6 +120,10 @@ interface MobileExplorerSettings {
 	viewMode: ViewMode;
 	// Pictures per row in the image grid, 2 to 5 (#16). Default 3.
 	gridColumns: number;
+	// "Pictures in the list order" (#50, #27): in "List + image grid" the pictures
+	// stay between the note rows in sort order, as grid blocks. Off by default:
+	// the owner has not agreed to it yet.
+	pictureGridInOrder: boolean;
 	// Sub-settings of Show thumbnails for note images (#1). Only used while
 	// the master and Show note preview are on.
 	showNotePreviewThumbnails: boolean;
@@ -161,6 +165,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	thumbnailLevel: DEFAULT_THUMBNAIL_LEVEL,
 	viewMode: DEFAULT_VIEW_MODE,
 	gridColumns: DEFAULT_GRID_COLUMNS,
+	pictureGridInOrder: false,
 	showNotePreviewThumbnails: true,
 	notePreviewThumbnailMax: 4,
 	showNotePreviewTags: true,
@@ -559,6 +564,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		this.settings.thumbnailLevel = normalizeThumbnailLevel(this.settings.thumbnailLevel);
 		this.settings.viewMode = normalizeViewMode(this.settings.viewMode);
 		this.settings.gridColumns = normalizeGridColumns(this.settings.gridColumns);
+		if (typeof this.settings.pictureGridInOrder !== "boolean") this.settings.pictureGridInOrder = false;
 		for (const key of ["showNotePreviewThumbnails", "showNotePreviewTags", "showNotePreviewAliases", "newNoteTitles"] as const) {
 			if (typeof this.settings[key] !== "boolean") this.settings[key] = true;
 		}
@@ -677,6 +683,13 @@ export default class MobileExplorerPlugin extends Plugin {
 		const next = normalizeGridColumns(columns);
 		if (next === this.settings.gridColumns) return;
 		this.settings.gridColumns = next;
+		await this.saveData(this.settings);
+		for (const view of this.getViews()) view.onSettingsChanged();
+	}
+
+	/** Pictures in the list order in "List + image grid" (#50). Saved, then every view is redrawn. */
+	async setPictureGridInOrder(on: boolean) {
+		this.settings.pictureGridInOrder = on;
 		await this.saveData(this.settings);
 		for (const view of this.getViews()) view.onSettingsChanged();
 	}
@@ -1033,6 +1046,21 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					.setValue(String(normalizeGridColumns(this.plugin.settings.gridColumns)))
 					.onChange(async (value) => {
 						await this.plugin.setGridColumns(Number(value));
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Pictures in the list order")
+			.setDesc(
+				"In \"List + image grid\": pictures stay between the notes in sort order, " +
+					"as picture blocks, instead of all going to the end. " +
+					"Not agreed yet, so it is off by default."
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(!!this.plugin.settings.pictureGridInOrder)
+					.onChange(async (value) => {
+						await this.plugin.setPictureGridInOrder(value);
 					})
 			);
 
