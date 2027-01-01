@@ -914,3 +914,66 @@ describe("Full Grid video badge and duration (#53)", () => {
 		expect(tile.querySelectorAll(".mobile-explorer-grid-duration")).toHaveLength(1);
 	});
 });
+
+describe("Full Grid search results as tiles (#52)", () => {
+	const input = () => $(".mobile-explorer-filter-input") as HTMLInputElement | null;
+	const tileNames = () =>
+		[...view.contentEl.querySelectorAll(".mobile-explorer-grid-item .mobile-explorer-grid-name")].map(
+			(el: any) => el.textContent as string
+		);
+	const rowCount = () => view.contentEl.querySelectorAll(".mobile-explorer-item-name").length;
+	async function toggleSearch() {
+		icon("search")!.click();
+		await tick();
+	}
+	async function type(text: string) {
+		const el = input()!;
+		el.value = text;
+		el.dispatchEvent(new Event("input"));
+		await tick();
+	}
+	beforeEach(async () => {
+		settings.viewMode = "tiles";
+		view.onSettingsChanged();
+		await enter("A");
+	});
+
+	it("in the Grid the matches are tiles, with no rows", async () => {
+		await toggleSearch();
+		await type("sec2");
+		expect(tileNames()).toEqual(["secret2"]);
+		expect(rowCount()).toBe(0);
+	});
+
+	it("a matching folder is a folder tile among the results", async () => {
+		await toggleSearch();
+		await type("sub");
+		expect(tileNames()).toEqual(["Sub"]);
+		expect(view.contentEl.querySelector(".mobile-explorer-grid-item:not(.is-file)")).not.toBeNull();
+	});
+
+	it("no match shows the empty message and no tiles", async () => {
+		await toggleSearch();
+		await type("zzz");
+		expect(tileNames()).toEqual([]);
+		expect(view.contentEl.querySelector(".mobile-explorer-empty")?.textContent).toBe("No matches");
+	});
+
+	it("clearing the search brings every tile back", async () => {
+		await toggleSearch();
+		await type("sec2");
+		await type("");
+		expect(tileNames()).toEqual(["Sub", "secret1", "secret2"]);
+	});
+
+	it("the List view keeps its rows for the same search", async () => {
+		settings.viewMode = "list";
+		view.onSettingsChanged();
+		await enter("A");
+		await toggleSearch();
+		await type("sec2");
+		expect(names()).toEqual(["secret2"]);
+		expect(tileNames()).toEqual([]);
+	});
+});
+
