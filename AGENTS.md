@@ -15,7 +15,7 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - When the owner decides something, record it in his own words and with the date. If an earlier agent renumbered a list, record the decision against the item's NAME, not only its number (a renumbering once put wrong decisions in the docs).
 
 ### 0.2 GitHub features to use
-- **Issues** are the task list. One issue per feature, bug, or open question. Open an issue before starting work; reference it in commits (`#12`) and close it with the commit or release that ships it (`Fixes #12`).
+- **Issues** are the task list. One issue per member request, bug, or open question: title = short name, body = the request in plain words. Open it before starting work. A big request gets sub-issues (GitHub sub-issues; if they cannot be added, child issues listed in a task list in the parent, each with `Part of #<parent>`). Reference the issue in commits with `Refs #12`; the final commit of a series closes it with `Closes #12` (see 0.4).
 - **Labels:** `feature`, `bug`, `in-progress`, `needs-device-test`, `approved`, `deferred`, `wont-do`, `needs-decision`, `docs`.
 - **Milestones** group a batch that ships together.
 - **Releases** are created by `.github/workflows/release.yml` only (see 0.4). Release notes must list what to test on the phone.
@@ -29,15 +29,19 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - Keep the plugin id `mobile-explorer` (fork of `marcpanu/obsidian-mobile-explorer`, MIT). Risk: Obsidian's community updater may replace this fork with upstream on an upstream release; he installs via BRAT.
 
 ### 0.4 Branches and releases (overrides Part 5 below)
-- **All work goes directly on `main` (owner decision 2026-12-30).** No `next` branch, no feature branches, no PRs. Do not create branches; never delete branches you did not create; never force-push. Every completed, verified batch is pushed to `main` and released right away so he can test.
-- Before every push, fetch the latest `main`. If it changed since you started, re-apply your change on top of it and re-run lint, tests and build. Never overwrite another agent's commit.
-- Any push to `main` makes `release.yml` bump the patch version, build, tag, and publish a GitHub Release with `main.js`, `manifest.json`, `styles.css`. **Never bump versions, tag, or create releases by hand.** Ignore the manual `gh release` steps in Part 5.
-- Only docs-only commits use `[skip ci]`.
+- **All work goes directly on `main` (owner decision 2026-12-30).** No `next` branch, no feature branches, no PRs. Do not create branches; never delete branches you did not create; never force-push.
+- **One issue at a time, one release at the end (owner decision 2027-01-01).** Each member request gets its own issue (see 0.2); a big request gets sub-issues. Work the issues one at a time, in order; finish and verify one before starting the next. Commit per issue with `Refs #N` in the message.
+- Any push to `main` whose **last commit** has no `[skip ci]` triggers `release.yml`: it bumps the patch version, builds, tags, and publishes a GitHub Release with `main.js`, `manifest.json`, `styles.css`. **Never bump versions, tag, or create releases by hand.** Ignore the manual `gh release` steps in Part 5.
+- Intermediate commits are pushed with `[skip ci]` in the message, and only after `npm run lint`, `npm test` and `npm run build` pass locally.
+- The **final commit** of the series has no `[skip ci]`. It ends with one `Closes #N` line per issue in the series, so those issues close with the single release. Release notes list what to test on the phone.
+- If the series has code changes, the final commit must not have `[skip ci]`, even when it is docs-only.
+- Docs-only work with no code in the series uses `[skip ci]`.
+- Before every push, run `git pull --rebase origin main` (fetch the latest `main`). If it changed, re-apply your change on top and re-run lint, tests and build. Never overwrite another agent's commit.
 - After a BRAT update the owner must fully close Obsidian (recent apps) and reopen it, or old code keeps running.
 
 ### 0.4b Working in parallel (several agents at once)
 - One ticket per agent at a time. Before starting, check the ticket: if it has the label `in-progress` or a recent "working on this" comment, leave it alone. Otherwise comment "Working on #N (agent: <name>)" and add the label `in-progress`.
-- When done: remove `in-progress`, add `needs-device-test`, comment the release number and what to test. Do not close the ticket; only the owner closes it after testing on the phone.
+- When done: remove `in-progress`, add `needs-device-test`, comment the release number and what to test. Do not close the ticket by hand; its `Closes #N` in the final commit closes it when the release ships (0.4).
 - Only work on what the owner asked for. Do not start unrelated tickets.
 - Run lint, tests and build locally before pushing, because every push to `main` that changes code releases automatically.
 
@@ -45,7 +49,7 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - Any decision, agreement, spec change, cancellation, or conversation outcome you learn about (from the owner, a ticket comment, a screenshot discussion, or another agent) must be written into `docs/README.md` (the decisions / ticket-status section) as part of your work, in the same session. If the docs predate the decision, update the docs first, then build.
 - This applies even when you did not build anything: if you only learned a decision (for example "feature X cancelled", "Y approved but not built", "use 3 lines by default"), record it with its date.
 - Before starting a ticket: read the ticket and all its comments AND the decisions section in `docs/README.md`. If they disagree, the newest owner decision wins; fix the older text.
-- Docs-only commits use `[skip ci]`; code commits include their docs update in the same commit.
+- Docs-only commits use `[skip ci]` (except the final commit of a series with code, see 0.4); code commits include their docs update in the same commit.
 - The same applies to the repo and the issues: when a decision touches a ticket, comment the decision (with date) on that ticket and fix its title/body/labels if they are now wrong; when it touches other repo files (README.md, AGENTS.md, issue templates, settings text), update those too. Only touch what is actually related to the decision.
 
 ### 0.4d Sign your work with your agent name (owner rule, 2026-12-31)
