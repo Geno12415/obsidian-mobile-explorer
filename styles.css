@@ -1117,7 +1117,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 }
 
 /* 1.0.80 (#16): the selection bar stays during a drag. Its left block is
-   Done + count, or the back block while items are dragged; the action
+   Done + count (1.0.84: always, so it does not change mid-drag); the action
    buttons on the right are drop targets for pin, move and trash. */
 .mobile-explorer-selection-start {
 	display: flex;
@@ -1125,12 +1125,6 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	gap: 4px;
 	flex: 1 1 auto;
 	min-width: 0;
-}
-.mobile-explorer-selection-start.mobile-explorer-back {
-	flex: 1 1 auto;
-}
-.mobile-explorer-back-label.is-shown {
-	display: inline-block;
 }
 .mobile-explorer-action-btn.is-drop-target {
 	background: var(--background-modifier-hover);

@@ -1,3 +1,5 @@
+import type { DragZone } from "./dragZones";
+
 /**
  * Pure helpers for the selection bar (#6): Select all + Pin/Unpin.
  * No Obsidian imports — unit-tested in tests/selection.test.ts.
@@ -42,13 +44,25 @@ export function allRowsSelected(
 	);
 }
 
+/** Which header the view draws (#16). */
+export type HeaderVariant = "normal" | "drag" | "selection";
+
 /**
- * Whether the selection bar (Done / N selected) replaces the normal header.
- * It shows in selection mode and for the whole of a drag (#16): the action
- * buttons on its right are the drop targets for pin, move and trash, and its
- * left block becomes the back block while dragging. A drag from a plain
- * (not selected) row shows it too, so the buttons are there to drop on.
+ * Which header to draw. Selection mode draws the selection bar (Done / N
+ * selected on the left, its actions on the right). A drag from a plain row
+ * keeps the normal header on the left (back block, title, shortcuts) and
+ * swaps only the right-hand actions for the drop buttons (#16, 1.0.84).
  */
-export function showSelectionBar(selectionMode: boolean, dragging: boolean): boolean {
-	return selectionMode || dragging;
+export function headerVariant(selectionMode: boolean, dragging: boolean): HeaderVariant {
+	if (selectionMode) return "selection";
+	return dragging ? "drag" : "normal";
+}
+
+/**
+ * The drop buttons on the right of the header during a plain drag, in
+ * display order (#16, 1.0.84). Pin is only there when the dragged set has
+ * files to pin or unpin.
+ */
+export function dragActionZones(pinAvailable: boolean): DragZone[] {
+	return pinAvailable ? ["move", "pin", "trash"] : ["move", "trash"];
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
 	allRowsSelected,
+	dragActionZones,
+	headerVariant,
 	selectionPinPlan,
-	showSelectionBar,
 	type SelectionEntry,
 } from "../src/selection";
 
@@ -62,17 +63,26 @@ describe("all rows selected (#6)", () => {
 	});
 });
 
-describe("selection bar during a drag (#16)", () => {
-	it("is not shown outside selection mode and outside a drag", () => {
-		expect(showSelectionBar(false, false)).toBe(false);
+describe("header variant (#16, 1.0.84)", () => {
+	it("is normal outside selection mode and outside a drag", () => {
+		expect(headerVariant(false, false)).toBe("normal");
 	});
-	it("is shown in selection mode", () => {
-		expect(showSelectionBar(true, false)).toBe(true);
+	it("is the selection bar in selection mode", () => {
+		expect(headerVariant(true, false)).toBe("selection");
 	});
-	it("is shown during a drag, so the header buttons can take a drop", () => {
-		expect(showSelectionBar(false, true)).toBe(true);
+	it("keeps the normal header during a plain drag, so the left half does not change", () => {
+		expect(headerVariant(false, true)).toBe("drag");
 	});
-	it("stays shown when a spring navigation leaves selection mode during a drag", () => {
-		expect(showSelectionBar(true, true)).toBe(true);
+	it("keeps the selection bar when a selection is dragged", () => {
+		expect(headerVariant(true, true)).toBe("selection");
+	});
+});
+
+describe("drag drop buttons (#16, 1.0.84)", () => {
+	it("are pin, move and trash when the dragged set has files to pin", () => {
+		expect(dragActionZones(true)).toEqual(["move", "pin", "trash"]);
+	});
+	it("have no pin button when only folders are dragged", () => {
+		expect(dragActionZones(false)).toEqual(["move", "trash"]);
 	});
 });

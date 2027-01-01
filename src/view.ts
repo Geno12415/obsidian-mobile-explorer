@@ -60,7 +60,12 @@ import {
 	peekNotePreview,
 	type NotePreview,
 } from "./previewCache";
-import { allRowsSelected, selectionPinPlan, showSelectionBar } from "./selection";
+import {
+	allRowsSelected,
+	dragActionZones,
+	headerVariant,
+	selectionPinPlan,
+} from "./selection";
 import { ConfirmTrashModal } from "./confirmTrash";
 import {
 	EDGE_STRIP_PX,
@@ -1689,8 +1694,11 @@ export class MobileExplorerView extends ItemView {
 		const backTarget = this.showingRecents
 			? this.currentFolder
 			: this.parentForNav();
-		// Selection mode and any drag keep the bar with its drop buttons (#16).
-		if (showSelectionBar(this.selectionMode, this.draggedPaths.length > 0)) {
+		// Selection mode keeps the selection bar. A drag from a plain row keeps
+		// this same left half and swaps only the right-hand actions for drop
+		// buttons (#16, 1.0.84).
+		const variant = headerVariant(this.selectionMode, this.draggedPaths.length > 0);
+		if (variant === "selection") {
 			this.renderSelectionBar();
 			return;
 		}
@@ -1748,7 +1756,9 @@ export class MobileExplorerView extends ItemView {
 
 		const actions = titleRow.createDiv("mobile-explorer-actions");
 
-		if (!this.showingRecents) {
+		if (variant === "drag") {
+			this.renderDragDropButtons(actions);
+		} else if (!this.showingRecents) {
 			const sortBtn = actions.createDiv("mobile-explorer-action-btn");
 			setIcon(sortBtn, "arrow-up-narrow-wide");
 			if (this.isDesktop) {
@@ -1759,15 +1769,17 @@ export class MobileExplorerView extends ItemView {
 			);
 		}
 
-		const newFolderBtn = actions.createDiv("mobile-explorer-action-btn");
-		setIcon(newFolderBtn, "folder-plus");
-		newFolderBtn.addEventListener("click", () =>
-			void this.createNewFolder(this.currentFolder)
-		);
+		if (variant === "normal") {
+			const newFolderBtn = actions.createDiv("mobile-explorer-action-btn");
+			setIcon(newFolderBtn, "folder-plus");
+			newFolderBtn.addEventListener("click", () =>
+				void this.createNewFolder(this.currentFolder)
+			);
 
-		const newNoteBtn = actions.createDiv("mobile-explorer-action-btn");
-		setIcon(newNoteBtn, "square-pen");
-		newNoteBtn.addEventListener("click", () => void this.createNewNote());
+			const newNoteBtn = actions.createDiv("mobile-explorer-action-btn");
+			setIcon(newNoteBtn, "square-pen");
+			newNoteBtn.addEventListener("click", () => void this.createNewNote());
+		}
 
 		if (this.showingRecents) {
 			const allFiles = this.getAllVaultFiles().filter((f) =>
@@ -1830,37 +1842,24 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	private renderSelectionBar() {
-		// While items are dragged (#16, 1.0.80) the bar stays. Its left block
-		// becomes the back block when there is a parent to go up to, and the
-		// action buttons on the right are drop targets for pin, move and
-		// trash. The actions work on the dragged set during a drag.
+		// The bar stays during a drag (#16, 1.0.80). Its left block is always
+		// Done + count, so it does not change mid-drag (1.0.84). Going up
+		// during a drag uses the left edge strip and the spring, as in the
+		// normal header. The action buttons on the right are drop targets for
+		// pin, move and trash, and act on the dragged set during a drag.
 		const dragging = this.draggedPaths.length > 0;
-		const backTarget = dragging ? this.dragBackTarget() : null;
 		const items = dragging ? this.draggedItems() : this.getSelectedItems();
 		const titleRow = this.headerEl.createDiv("mobile-explorer-title-row");
 		const start = titleRow.createDiv("mobile-explorer-selection-start");
-		if (backTarget) {
-			start.addClass("mobile-explorer-back");
-			start.setAttr("data-drag-zone", "back");
-			start.setAttr("aria-label", `Back to ${this.locationName(backTarget)}`);
-			const backIcon = start.createDiv("mobile-explorer-back-icon");
-			setIcon(backIcon, "chevron-left");
-			start.createSpan({
-				cls: "mobile-explorer-back-label is-shown",
-				text: this.locationName(backTarget),
-			});
-			this.setupDropZone(start, this.backDropOptions());
-		} else {
-			const done = start.createDiv({
-				cls: "mobile-explorer-selection-done",
-				text: "Done",
-			});
-			done.addEventListener("click", () => this.exitSelectionMode());
-			start.createDiv({
-				cls: "mobile-explorer-title",
-				text: `${dragging ? items.length : this.selectedPaths.size} selected`,
-			});
-		}
+		const done = start.createDiv({
+			cls: "mobile-explorer-selection-done",
+			text: "Done",
+		});
+		done.addEventListener("click", () => this.exitSelectionMode());
+		start.createDiv({
+			cls: "mobile-explorer-title",
+			text: `${dragging ? items.length : this.selectedPaths.size} selected`,
+		});
 		const actions = titleRow.createDiv("mobile-explorer-actions");
 		// Select all / Deselect all (#6), like FTA's selection header. Acts
 		// on the rows currently in the list; Recents rows are not tracked in
@@ -1929,6 +1928,35 @@ export class MobileExplorerView extends ItemView {
 		this.markDragZone(deleteBtn, "trash");
 		const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
 		subtitle.textContent = "Tap items to select them";
+	}
+
+	/**
+	 * The right-hand drop buttons of a plain drag (#16, 1.0.84): pin (only when
+	 * files are dragged), move and trash. Built once when the drag starts, and
+	 * not rebuilt during the drag, so the buttons stay put under the finger.
+	 */
+	private renderDragDropButtons(actions: HTMLElement) {
+		const plan = selectionPinPlan(
+			this.draggedItems().map((f) => ({
+				path: f.path,
+				isFile: f instanceof TFile,
+			})),
+			this.plugin.pinnedSet()
+		);
+		for (const zone of dragActionZones(plan.action !== "none")) {
+			const btn = actions.createDiv("mobile-explorer-action-btn");
+			if (zone === "move") {
+				setIcon(btn, "folder-input");
+				btn.setAttr("aria-label", "Move to folder");
+			} else if (zone === "pin") {
+				setIcon(btn, plan.action === "pin" ? "pin" : "pin-off");
+				btn.setAttr("aria-label", plan.action === "pin" ? "Pin" : "Unpin");
+			} else {
+				setIcon(btn, "trash-2");
+				btn.setAttr("aria-label", "Move to trash");
+			}
+			this.markDragZone(btn, zone);
+		}
 	}
 
 	/** Pin or unpin the files among `items`, then leave selection mode. */
