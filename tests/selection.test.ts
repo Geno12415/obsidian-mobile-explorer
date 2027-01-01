@@ -62,11 +62,17 @@ describe("all rows selected (#6)", () => {
 	});
 });
 
-describe("selection bar during a drag (#16, 1.0.80)", () => {
-	it("is not shown outside selection mode", () => {
-		expect(showSelectionBar(false)).toBe(false);
+describe("selection bar during a drag (#16)", () => {
+	it("is not shown outside selection mode and outside a drag", () => {
+		expect(showSelectionBar(false, false)).toBe(false);
 	});
 	it("is shown in selection mode", () => {
-		expect(showSelectionBar(true)).toBe(true);
+		expect(showSelectionBar(true, false)).toBe(true);
+	});
+	it("is shown during a drag, so the header buttons can take a drop", () => {
+		expect(showSelectionBar(false, true)).toBe(true);
+	});
+	it("stays shown when a spring navigation leaves selection mode during a drag", () => {
+		expect(showSelectionBar(true, true)).toBe(true);
 	});
 });

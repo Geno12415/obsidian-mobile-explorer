@@ -44,10 +44,11 @@ export function allRowsSelected(
 
 /**
  * Whether the selection bar (Done / N selected) replaces the normal header.
- * It stays for the whole selection mode, drags included (#16, 1.0.80): the
- * action buttons on its right are the drop targets for pin, move and trash,
- * and only its left block turns into the back block while dragging.
+ * It shows in selection mode and for the whole of a drag (#16): the action
+ * buttons on its right are the drop targets for pin, move and trash, and its
+ * left block becomes the back block while dragging. A drag from a plain
+ * (not selected) row shows it too, so the buttons are there to drop on.
  */
-export function showSelectionBar(selectionMode: boolean): boolean {
-	return selectionMode;
+export function showSelectionBar(selectionMode: boolean, dragging: boolean): boolean {
+	return selectionMode || dragging;
 }

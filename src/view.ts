@@ -64,11 +64,9 @@ import { ConfirmTrashModal } from "./confirmTrash";
 import {
 	EDGE_STRIP_PX,
 	HIT_SLOP_PX,
-	dragEndKindFor,
 	dragZoneAction,
 	edgeStripRect,
 	inflateRect,
-	shouldEndDragOnRender,
 	zoneAt,
 	type DragZone,
 	type ZoneHit,
@@ -191,8 +189,6 @@ export class MobileExplorerView extends ItemView {
 	// Old lists kept in the DOM while a drag runs, so the row the finger is on
 	// still gets its end events (1.0.81, #16). Hidden, and removed at drag end.
 	private parkedLists: HTMLElement[] = [];
-	// True only while a spring navigation re-renders under a running drag (1.0.81).
-	private dragCarryOver = false;
 	// Ghost size measured once at drag start, while the box sits at its
 	// final width. Re-reading offsetWidth on every touchmove is unsafe:
 	// once a transform is applied the measured width can collapse, and
@@ -570,12 +566,12 @@ export class MobileExplorerView extends ItemView {
 	 */
 	private registerDragSafetyNet() {
 		const doc = this.viewDoc();
-		const types = ["touchend", "touchcancel", "pointerup", "pointercancel", "dragend"] as const;
-		for (const type of types) {
-			this.registerDomEvent(doc, type, () => {
-				const kind = dragEndKindFor(type);
-				if (kind) this.endOrphanedDrag(kind === "drop");
-			});
+		// pointercancel is not listened to: a browser can send it while a
+		// drag is running, and it must not end the drag (#16).
+		this.registerDomEvent(doc, "touchend", () => this.endOrphanedDrag(true));
+		this.registerDomEvent(doc, "pointerup", () => this.endOrphanedDrag(true));
+		for (const type of ["touchcancel", "dragend"] as const) {
+			this.registerDomEvent(doc, type, () => this.endOrphanedDrag(false));
 		}
 		this.registerDomEvent(doc, "visibilitychange", () => {
 			if (doc.hidden) this.endOrphanedDrag(false);
@@ -1691,8 +1687,8 @@ export class MobileExplorerView extends ItemView {
 		const backTarget = this.showingRecents
 			? this.currentFolder
 			: this.parentForNav();
-		// Selection mode keeps its bar, drags included (#16, 1.0.80).
-		if (showSelectionBar(this.selectionMode)) {
+		// Selection mode and any drag keep the bar with its drop buttons (#16).
+		if (showSelectionBar(this.selectionMode, this.draggedPaths.length > 0)) {
 			this.renderSelectionBar();
 			return;
 		}
@@ -2242,16 +2238,11 @@ export class MobileExplorerView extends ItemView {
 		folder: TFolder,
 		restorePath?: string
 	) {
-		const track = target === this.listEl;
-		// A live list rebuild removes the row a drag started on. Only a spring
-		// navigation may carry the drag across it (1.0.81, #16).
-		if (track && shouldEndDragOnRender(this.draggedPaths.length > 0, this.dragCarryOver)) {
-			this.endTouchDrag(false);
-		}
 		target.empty();
 		// Track item elements only for the live list so selection/drag classes
 		// can be updated without a full re-render. Transient lists (swipe,
 		// animation) are excluded.
+		const track = target === this.listEl;
 		if (track) this.itemEls.clear();
 		if (track) this.resetPreviewObserver();
 		const children = this.getSortedChildren(folder);
@@ -3455,12 +3446,13 @@ export class MobileExplorerView extends ItemView {
 		this.draggedPaths = paths;
 		for (const p of paths) this.itemEls.get(p)?.addClass("is-dragging");
 		this.addEdgeStrip();
-		// Rebuild the selection bar so its back block and drop buttons show (#16).
-		if (this.selectionMode) this.renderHeader();
+		// The header shows its back block and drop buttons for the drag (#16).
+		this.renderHeader();
 		return paths;
 	}
 
 	private endDrag() {
+		const wasDragging = this.draggedPaths.length > 0;
 		for (const p of this.draggedPaths) {
 			this.itemEls.get(p)?.removeClass("is-dragging");
 		}
@@ -3472,8 +3464,8 @@ export class MobileExplorerView extends ItemView {
 		this.lastDragPoint = null;
 		this.removeEdgeStrip();
 		this.releaseParkedLists();
-		// Drop or cancel: the selection bar goes back to Done and the count.
-		if (this.selectionMode) this.renderHeader();
+		// Drop or cancel: the header goes back to its normal form.
+		if (this.selectionMode || wasDragging) this.renderHeader();
 	}
 
 	/**
@@ -3766,12 +3758,7 @@ export class MobileExplorerView extends ItemView {
 			this.springTimer = window.setTimeout(() => {
 				this.springTimer = null;
 				if (once) this.springSpent = true;
-				this.dragCarryOver = true;
-				try {
-					opts.springNavigate!();
-				} finally {
-					this.dragCarryOver = false;
-				}
+				opts.springNavigate!();
 				// The header was rebuilt under the finger: move the highlight
 				// to its new block so the drag keeps going from there.
 				if (once && this.lastDragPoint) {
