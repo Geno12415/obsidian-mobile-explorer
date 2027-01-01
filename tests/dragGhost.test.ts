@@ -6,8 +6,10 @@ import {
 	GHOST_STACK_MAX,
 	GHOST_STACK_POSES,
 	GHOST_TILE_PX,
+	GHOST_ROW_MAX_VW,
 	ghostBadgeText,
 	ghostPlan,
+	ghostRowWidthPx,
 	ghostTileShowsPicture,
 } from "../src/dragGhost";
 
@@ -110,3 +112,27 @@ describe("ghostTileShowsPicture", () => {
 		expect(ghostTileShowsPicture("")).toBe(false);
 	});
 });
+
+describe("row drag ghost width (1.0.83, #16)", () => {
+	const vw = 360;
+	const cap = vw * GHOST_ROW_MAX_VW;
+
+	it("keeps a short title at its natural width", () => {
+		expect(ghostRowWidthPx(120, vw)).toBe(120);
+	});
+
+	it("caps a long full title at 70% of the view, so it wraps inside", () => {
+		expect(ghostRowWidthPx(900, vw)).toBe(cap);
+		expect(ghostRowWidthPx(cap + 1, vw)).toBe(cap);
+	});
+
+	it("uses the cap when the natural width is not known", () => {
+		expect(ghostRowWidthPx(0, vw)).toBe(cap);
+		expect(ghostRowWidthPx(Number.NaN, vw)).toBe(cap);
+	});
+
+	it("never goes below one pixel", () => {
+		expect(ghostRowWidthPx(0, 0)).toBe(1);
+	});
+});
+

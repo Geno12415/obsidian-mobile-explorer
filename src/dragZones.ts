@@ -23,14 +23,17 @@ export interface ZoneHit {
 	rect: ZoneRect;
 }
 
-/** Width of the left-edge strip that goes up a folder during a drag. */
-export const EDGE_STRIP_PX = 48;
+/**
+ * Width of the left-edge strip that goes up a folder during a drag. 1.0.83
+ * (#16): was 48px, widened so a note or image held near the edge is caught.
+ */
+export const EDGE_STRIP_PX = 64;
 
 /**
  * Finger slop (1.0.81, #16): a button or the back block still counts this far
- * outside its edges. Was 6px, too small for a fingertip on the header buttons.
+ * outside its edges. 1.0.83: was 10px, widened to a full fingertip.
  */
-export const HIT_SLOP_PX = 10;
+export const HIT_SLOP_PX = 14;
 
 /** Lower value wins when two zones overlap: buttons before the back block. */
 const PRIORITY: Record<Exclude<DragZone, "none">, number> = {
@@ -40,6 +43,15 @@ const PRIORITY: Record<Exclude<DragZone, "none">, number> = {
 	back: 3,
 	edge: 4,
 };
+
+/**
+ * True when two rectangles share any area. Touching edges alone do not count,
+ * and an empty rectangle (a ghost not laid out yet) overlaps nothing.
+ */
+export function rectsOverlap(a: ZoneRect, b: ZoneRect): boolean {
+	if (a.right <= a.left || a.bottom <= a.top) return false;
+	return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
 
 /** A rectangle grown outward on every side by `pad` pixels. */
 export function inflateRect(rect: ZoneRect, pad: number): ZoneRect {
@@ -66,6 +78,29 @@ export function zoneAt(x: number, y: number, hits: readonly ZoneHit[]): DragZone
 	for (const hit of hits) {
 		if (hit.zone === "none") continue;
 		if (!pointInRect(x, y, hit.rect)) continue;
+		if (best === "none" || PRIORITY[hit.zone] < PRIORITY[best]) best = hit.zone;
+	}
+	return best;
+}
+
+/**
+ * The zone a drag is over (1.0.83, #16). A zone counts when the finger point is
+ * inside it, or when the dragged ghost's rectangle overlaps it by any amount,
+ * even with the finger far away. When several count, the higher priority wins.
+ * `ghost` is null when there is no ghost to measure.
+ */
+export function zoneForDrag(
+	x: number,
+	y: number,
+	ghost: ZoneRect | null,
+	hits: readonly ZoneHit[]
+): DragZone {
+	let best: DragZone = "none";
+	for (const hit of hits) {
+		if (hit.zone === "none") continue;
+		const byFinger = pointInRect(x, y, hit.rect);
+		const byGhost = ghost !== null && rectsOverlap(ghost, hit.rect);
+		if (!byFinger && !byGhost) continue;
 		if (best === "none" || PRIORITY[hit.zone] < PRIORITY[best]) best = hit.zone;
 	}
 	return best;

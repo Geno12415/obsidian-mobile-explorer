@@ -250,9 +250,11 @@ body.is-mobile .mobile-explorer-item {
 	background: var(--interactive-accent);
 	color: var(--text-on-accent);
 	font-size: var(--font-ui-medium);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	/* 1.0.83 (#16): the title wraps onto more lines instead of being cut
+	   with an ellipsis. Long words without spaces break where needed. */
+	white-space: normal;
+	overflow-wrap: anywhere;
+	overflow: visible;
 	box-shadow: var(--shadow-s);
 	pointer-events: none;
 }
@@ -1145,7 +1147,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	top: 0;
 	bottom: 0;
 	left: 0;
-	width: 48px;
+	width: 64px;
 	z-index: 20;
 	background: transparent;
 	pointer-events: auto;

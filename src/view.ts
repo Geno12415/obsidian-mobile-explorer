@@ -51,6 +51,7 @@ import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import {
 	GHOST_TILE_PX,
 	ghostPlan,
+	ghostRowWidthPx,
 	ghostTileShowsPicture,
 } from "./dragGhost";
 import {
@@ -67,9 +68,10 @@ import {
 	dragZoneAction,
 	edgeStripRect,
 	inflateRect,
-	zoneAt,
+	zoneForDrag,
 	type DragZone,
 	type ZoneHit,
+	type ZoneRect,
 } from "./dragZones";
 
 /** Pick a destination folder by name, like the core "Move file to..." dialog. */
@@ -3609,7 +3611,7 @@ export class MobileExplorerView extends ItemView {
 		const naturalWidth = this.touchGhostEl.offsetWidth;
 		const width = isCount
 			? Math.max(1, naturalWidth)
-			: Math.max(1, Math.min(naturalWidth || vw * 0.7, vw * 0.7));
+			: ghostRowWidthPx(naturalWidth, vw);
 		this.touchGhostEl.setCssStyles({ width: `${width}px` });
 		this.touchGhostWidth = width;
 		this.touchGhostHeight = this.touchGhostEl.offsetHeight || 36;
@@ -3690,12 +3692,17 @@ export class MobileExplorerView extends ItemView {
 		this.touchScrollSpeed = 0;
 	}
 
-	/** The innermost drop zone under a point that accepts the current drag. */
+	/**
+	 * The innermost drop zone under a drag (#16). Order: a zone under the
+	 * finger, then a folder or other drop target under the finger, then a zone
+	 * only the dragged ghost overlaps. So a note carried over the edge strip
+	 * still goes up, but a folder the finger is on keeps the drop.
+	 */
 	private findDropZoneAt(x: number, y: number): HTMLElement | null {
 		// Zones marked with data-drag-zone are hit by rectangle, with a little
 		// finger slop, and the left edge strip is the whole edge band (#16, 1.0.80).
-		const zoneEl = this.findMarkedZoneAt(x, y);
-		if (zoneEl) return zoneEl;
+		const fingerZone = this.findMarkedZoneAt(x, y, null);
+		if (fingerZone) return fingerZone;
 		// Same document as the list (the sidebar WebView on Android).
 		let node: Element | null = this.viewDoc().elementFromPoint(x, y);
 		while (node) {
@@ -3705,10 +3712,27 @@ export class MobileExplorerView extends ItemView {
 			}
 			node = node.parentElement;
 		}
-		return null;
+		return this.findMarkedZoneAt(x, y, this.touchGhostRect());
 	}
 
-	private findMarkedZoneAt(x: number, y: number): HTMLElement | null {
+	/**
+	 * The dragged ghost's rectangle in the view's document, or null when there
+	 * is no ghost or it has no size yet (1.0.83, #16).
+	 */
+	private touchGhostRect(): ZoneRect | null {
+		const el = this.touchGhostEl;
+		if (!el?.isConnected) return null;
+		const rect = el.getBoundingClientRect();
+		if (rect.width <= 0 || rect.height <= 0) return null;
+		return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+	}
+
+	/**
+	 * The marked zone a drag is over (1.0.83, #16): a zone counts when the
+	 * finger is in it, or when the dragged ghost overlaps it by any amount.
+	 * `ghost` null means finger only.
+	 */
+	private findMarkedZoneAt(x: number, y: number, ghost: ZoneRect | null): HTMLElement | null {
 		const hits: ZoneHit[] = [];
 		const byZone = new Map<DragZone, HTMLElement>();
 		const wrapperRect = this.wrapperEl.getBoundingClientRect();
@@ -3726,7 +3750,7 @@ export class MobileExplorerView extends ItemView {
 				hits.push({ zone, rect });
 				byZone.set(zone, el);
 			});
-		const zone = zoneAt(x, y, hits);
+		const zone = zoneForDrag(x, y, ghost, hits);
 		return zone === "none" ? null : byZone.get(zone) ?? null;
 	}
 

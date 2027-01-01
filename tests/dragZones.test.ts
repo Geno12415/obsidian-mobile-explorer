@@ -6,7 +6,9 @@ import {
 	edgeStripRect,
 	inflateRect,
 	pointInRect,
+	rectsOverlap,
 	zoneAt,
+	zoneForDrag,
 	type ZoneHit,
 } from "../src/dragZones";
 
@@ -93,9 +95,9 @@ describe("edge strip", () => {
 	it("mirrors to the right edge in RTL", () => {
 		expect(edgeStripRect(view, 48, true)).toEqual(box(312, 56, 360, 640));
 	});
-	it("width is in the 40 to 56 px range", () => {
-		expect(EDGE_STRIP_PX).toBeGreaterThanOrEqual(40);
-		expect(EDGE_STRIP_PX).toBeLessThanOrEqual(56);
+	it("width is in the 56 to 72 px range (widened in 1.0.83)", () => {
+		expect(EDGE_STRIP_PX).toBeGreaterThanOrEqual(56);
+		expect(EDGE_STRIP_PX).toBeLessThanOrEqual(72);
 	});
 	it("in RTL a point on the left edge is not the strip", () => {
 		const rtlHits: ZoneHit[] = [{ zone: "edge", rect: edgeStripRect(view, 48, true) }];
@@ -137,11 +139,97 @@ describe("edge exit and header drop buttons during a drag (#16)", () => {
 	});
 
 	it("gives the header buttons a fingertip-sized hit area", () => {
-		expect(HIT_SLOP_PX).toBeGreaterThanOrEqual(8);
-		expect(HIT_SLOP_PX).toBeLessThanOrEqual(12);
+		expect(HIT_SLOP_PX).toBeGreaterThanOrEqual(12);
+		expect(HIT_SLOP_PX).toBeLessThanOrEqual(18);
 		const button = { left: 300, top: 10, right: 340, bottom: 50 };
 		const hitsSlop: ZoneHit[] = [{ zone: "trash", rect: inflateRect(button, HIT_SLOP_PX) }];
 		expect(zoneAt(300 - HIT_SLOP_PX, 30, hitsSlop)).toBe("trash");
 		expect(zoneAt(300 - HIT_SLOP_PX - 1, 30, hitsSlop)).toBe("none");
 	});
 });
+
+describe("rect overlap (1.0.83, #16)", () => {
+	const zone = box(100, 100, 200, 200);
+	it("counts any shared area, even a 1px sliver", () => {
+		expect(rectsOverlap(box(199, 150, 260, 160), zone)).toBe(true);
+		expect(rectsOverlap(box(50, 50, 101, 101), zone)).toBe(true);
+	});
+	it("counts a rectangle that contains the zone", () => {
+		expect(rectsOverlap(box(0, 0, 400, 400), zone)).toBe(true);
+	});
+	it("does not count edges that only touch", () => {
+		expect(rectsOverlap(box(200, 100, 260, 200), zone)).toBe(false);
+		expect(rectsOverlap(box(50, 200, 100, 260), zone)).toBe(false);
+	});
+	it("does not count a rectangle clear of the zone", () => {
+		expect(rectsOverlap(box(210, 100, 260, 200), zone)).toBe(false);
+	});
+	it("an empty ghost overlaps nothing", () => {
+		expect(rectsOverlap(box(150, 150, 150, 150), zone)).toBe(false);
+	});
+});
+
+describe("zone for a drag: finger or ghost (1.0.83, #16)", () => {
+	// Ghost is a 220 x 60 note row; finger is far away from the zones.
+	const ghostOver = (left: number, top: number) => box(left, top, left + 220, top + 60);
+	const farFinger = { x: 330, y: 600 };
+
+	it("the ghost over the back block counts with the finger far away", () => {
+		// Left of the pin button, over the back block and the top of the edge strip.
+		const zone = zoneForDrag(farFinger.x, farFinger.y, ghostOver(-100, 0), hits);
+		expect(zone).toBe("back");
+		expect(dragZoneAction(zone)).toBe("up");
+	});
+
+	it("the ghost over the edge strip counts by any amount", () => {
+		// Ghost only 4px into the strip (strip is 0..EDGE_STRIP_PX).
+		const left = EDGE_STRIP_PX - 4;
+		const zone = zoneForDrag(200, 400, ghostOver(left - 200, 300), hits);
+		expect(zone).toBe("edge");
+	});
+
+	it("the ghost over a header button counts with the finger far away", () => {
+		const zone = zoneForDrag(farFinger.x, farFinger.y, ghostOver(250, 0), hits);
+		expect(zone).toBe("pin");
+	});
+
+	it("the ghost over the trash button counts", () => {
+		const zone = zoneForDrag(farFinger.x, farFinger.y, box(330, 0, 360, 40), hits);
+		expect(zone).toBe("trash");
+	});
+
+	it("a ghost clear of every zone gives none", () => {
+		expect(zoneForDrag(200, 400, ghostOver(120, 300), hits)).toBe("none");
+	});
+
+	it("the finger alone still counts when there is no ghost", () => {
+		expect(zoneForDrag(20, 300, null, hits)).toBe("edge");
+		expect(zoneForDrag(150, 300, null, hits)).toBe("none");
+	});
+
+	it("the finger alone still counts when the ghost is elsewhere", () => {
+		expect(zoneForDrag(300, 28, ghostOver(120, 300), hits)).toBe("pin");
+	});
+
+	it("when the ghost hits several zones, the button with top priority wins", () => {
+		// Ghost spans the back block, the move, pin and trash buttons and the edge strip.
+		const wide = box(0, 0, 360, 300);
+		expect(zoneForDrag(farFinger.x, farFinger.y, wide, hits)).toBe("pin");
+	});
+
+	it("when the ghost hits back and edge, back wins", () => {
+		const tall = box(0, 20, 120, 300);
+		expect(zoneForDrag(farFinger.x, farFinger.y, tall, hits)).toBe("back");
+	});
+
+	it("a ghost with no overlap and a finger on a button still gives the button", () => {
+		expect(zoneForDrag(300, 28, box(0, 400, 40, 440), hits)).toBe("pin");
+	});
+
+	it("matches zoneAt when the ghost is null", () => {
+		for (const [x, y] of [[100, 20], [300, 28], [20, 300], [150, 300]]) {
+			expect(zoneForDrag(x, y, null, hits)).toBe(zoneAt(x, y, hits));
+		}
+	});
+});
+

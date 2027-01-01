@@ -98,6 +98,20 @@ export function ghostPlan(paths: readonly string[]): GhostPlan {
 	};
 }
 
+/** The row ghost is at most this share of the view width; its title wraps inside it. */
+export const GHOST_ROW_MAX_VW = 0.7;
+
+/**
+ * Pinned width of a row ghost, CSS px (1.0.83, #16). The natural width of the
+ * full title, capped at 70% of the view, so a long title wraps onto more
+ * lines instead of being cut short. A missing or zero natural width uses the cap.
+ */
+export function ghostRowWidthPx(naturalPx: number, viewportPx: number): number {
+	const cap = viewportPx * GHOST_ROW_MAX_VW;
+	if (!Number.isFinite(naturalPx) || naturalPx <= 0) return Math.max(1, cap);
+	return Math.max(1, Math.min(naturalPx, cap));
+}
+
 /**
  * Whether a tile shows a picture. A cached picture is a non-empty data URL.
  * null (not cached yet) and "" (the picture failed) both fall back to the
