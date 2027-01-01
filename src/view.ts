@@ -1,6 +1,7 @@
 import {
 	FuzzySuggestModal,
 	ItemView,
+	MarkdownView,
 	Menu,
 	Notice,
 	Platform,
@@ -3453,7 +3454,7 @@ export class MobileExplorerView extends ItemView {
 								this.plugin.settings.newNoteTitles
 							)
 						);
-						void this.app.workspace.getLeaf(false).openFile(newFile);
+						await this.openNewNote(newFile);
 					})
 			);
 			menu.addItem((item) =>
@@ -4316,7 +4317,23 @@ export class MobileExplorerView extends ItemView {
 				this.plugin.settings.newNoteTitles
 			)
 		);
-		this.openFile(file);
+		await this.openNewNote(file);
+	}
+
+	/**
+	 * Open a brand-new note with its editor focused (#33). Opening it without
+	 * a focus request left the phone with no keyboard and no caret, so the
+	 * first tap had nowhere to type. The focus is asked for in the open state
+	 * and again on the next frame, once the editor is drawn.
+	 */
+	private async openNewNote(file: TFile) {
+		const leaf = this.app.workspace.getLeaf(false);
+		await leaf.openFile(file, { active: true, eState: { focus: true } });
+		window.requestAnimationFrame(() => {
+			if (!(leaf.view instanceof MarkdownView)) return;
+			if (leaf.view.file?.path !== file.path) return;
+			leaf.view.editor.focus();
+		});
 	}
 
 	/**

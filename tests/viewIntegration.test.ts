@@ -4,13 +4,15 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import * as fake from "./helpers/obsidian";
 import { MobileExplorerView } from "../src/view";
 
-const { Menu, Modal, TFile, TFolder, Vault, notices, Platform } = fake;
+const { Menu, Modal, MarkdownView, TFile, TFolder, Vault, notices, Platform } = fake;
 
 let vault: InstanceType<typeof Vault>;
 let trashed: string[];
 let failOn: string | null;
 let settings: Record<string, unknown>;
 let view: any;
+// The one workspace leaf the new-note tests open notes into (#33).
+let leaf: any;
 // Single items ask through Obsidian's own "Delete file" dialog. The mock keeps
 // it open until a test answers, the way the real dialog waits for a click.
 let prompted: string[];
@@ -45,7 +47,7 @@ async function open() {
 	const app = {
 		vault,
 		fileManager,
-		workspace: { onLayoutReady: (cb: () => void) => cb(), getActiveFile: () => null, on: () => ({}), trigger: () => {} },
+		workspace: { onLayoutReady: (cb: () => void) => cb(), getActiveFile: () => null, getLeaf: () => leaf, on: () => ({}), trigger: () => {} },
 		metadataCache: { on: () => ({}), getFileCache: () => null },
 	};
 	const plugin = {
@@ -396,5 +398,49 @@ describe("Manual order drops (1.0.92)", () => {
 	it("a drop on a folder row moves the note into it, not a reorder", async () => {
 		await dropBeside("visible.md", "A", false);
 		expect(settings.manualOrder).toEqual({});
+	});
+});
+
+describe("New note opens with the keyboard (#33)", () => {
+	beforeEach(() => {
+		leaf = {
+			view: null,
+			opened: [] as { file: any; state: any }[],
+			focused: 0,
+			openFile: async (file: any, state: any) => {
+				leaf.opened.push({ file, state });
+				// An open markdown view, as Obsidian draws it, with its editor.
+				leaf.view = Object.assign(Object.create(MarkdownView.prototype), {
+					file,
+					editor: { focus: () => void leaf.focused++ },
+				});
+			},
+		};
+		(vault as any).create = async (path: string) => vault.add(path);
+	});
+
+	it("asks the editor to take focus on open, and focuses it again on the next frame", async () => {
+		icon("square-pen")!.click();
+		await tick();
+		expect(leaf.opened).toHaveLength(1);
+		expect(leaf.opened[0].file.path).toBe("Untitled.md");
+		expect(leaf.opened[0].state).toMatchObject({ active: true, eState: { focus: true } });
+		expect(leaf.focused).toBe(1);
+	});
+
+	it("a plain tap on a row is never cancelled, so the screen can take focus", async () => {
+		const row = view.listEl.querySelector(".mobile-explorer-item") as HTMLElement;
+		const fire = (el: EventTarget, type: string) => {
+			const e = new Event(type, { bubbles: true, cancelable: true }) as any;
+			const t = { clientX: 100, clientY: 100 };
+			e.touches = type === "touchend" ? [] : [t];
+			e.changedTouches = [t];
+			return el.dispatchEvent(e);
+		};
+		expect(fire(row, "touchstart")).toBe(true);
+		expect(fire(row, "touchend")).toBe(true);
+		expect(fire(document, "touchend")).toBe(true);
+		expect(fire(document, "pointerup")).toBe(true);
+		await tick();
 	});
 });
