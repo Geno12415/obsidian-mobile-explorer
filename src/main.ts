@@ -21,6 +21,7 @@ import {
 import { clearNotePreviewCache } from "./previewCache";
 import { clearMediaThumbCache } from "./mediaThumbLoader";
 import { clampPreviewLines, clampThumbnailMax } from "./preview";
+import { TITLE_LINES_DEFAULT, clampTitleLines } from "./titleLines";
 import {
 	compareNames,
 	isPathAtOrUnder,
@@ -103,6 +104,8 @@ interface MobileExplorerSettings {
 	previewPropertyKey: string;
 	// Lines of excerpt per note row, 1 to 3 (#1).
 	notePreviewLines: number;
+	// Lines of a file name per list row, 1 to 3 (#42). 1 is today's one-line look.
+	titleLines: number;
 	// Which thumbnails load (#26, #16): 1 = images and video, 2 = plus PDF,
 	// 3 = off. Used by the list rows and the image grid alike.
 	thumbnailLevel: ThumbnailLevel;
@@ -145,6 +148,7 @@ const DEFAULT_SETTINGS: MobileExplorerSettings = {
 	showNotePreview: false,
 	previewPropertyKey: "",
 	notePreviewLines: 2,
+	titleLines: TITLE_LINES_DEFAULT,
 	thumbnailLevel: DEFAULT_THUMBNAIL_LEVEL,
 	viewMode: DEFAULT_VIEW_MODE,
 	gridColumns: DEFAULT_GRID_COLUMNS,
@@ -538,6 +542,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		if (typeof this.settings.previewPropertyKey !== "string")
 			this.settings.previewPropertyKey = "";
 		this.settings.notePreviewLines = clampPreviewLines(this.settings.notePreviewLines);
+		this.settings.titleLines = clampTitleLines(this.settings.titleLines);
 		this.settings.notePreviewThumbnailMax = clampThumbnailMax(this.settings.notePreviewThumbnailMax);
 		this.settings.thumbnailLevel = normalizeThumbnailLevel(this.settings.thumbnailLevel);
 		this.settings.viewMode = normalizeViewMode(this.settings.viewMode);
@@ -863,6 +868,19 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 					.setValue(String(this.plugin.settings.notePreviewLines))
 					.onChange(async (value) => {
 						this.plugin.settings.notePreviewLines = clampPreviewLines(Number(value));
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Title lines")
+			.setDesc("How many lines of a file name to show in the list. The card under your finger while dragging uses the same.")
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOptions({ "1": "1 line", "2": "2 lines", "3": "3 lines" })
+					.setValue(String(clampTitleLines(this.plugin.settings.titleLines)))
+					.onChange(async (value) => {
+						this.plugin.settings.titleLines = clampTitleLines(Number(value));
 						await this.plugin.saveSettings();
 					})
 			);

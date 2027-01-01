@@ -53,6 +53,7 @@ import {
 import { fileTypeIcon, fileTypeLabel } from "./fileType";
 import { isVideoBadgeExtension, mediaThumbKind } from "./mediaThumb";
 import { loadVideoDuration, peekVideoDuration } from "./videoDuration";
+import { titleLinesClass, titleLinesFor } from "./titleLines";
 import {
 	GHOST_TILE_PX,
 	ghostPlan,
@@ -2357,6 +2358,7 @@ export class MobileExplorerView extends ItemView {
 		const item = container.createDiv({
 			cls: "mobile-explorer-item is-file",
 		});
+		item.addClass(titleLinesClass(titleLinesFor("file", this.plugin.settings.titleLines)));
 		const content = item.createDiv("mobile-explorer-item-content");
 		content.createDiv({
 			cls: "mobile-explorer-item-name",
@@ -2813,6 +2815,8 @@ export class MobileExplorerView extends ItemView {
 		const item = container.createDiv({
 			cls: "mobile-explorer-item is-file",
 		});
+		// Lines of the file name follow the Title lines setting (#42).
+		item.addClass(titleLinesClass(titleLinesFor("file", this.plugin.settings.titleLines)));
 
 		const icon = item.createDiv("mobile-explorer-item-icon");
 		if (allowImageFileThumb(this.plugin.settings, file.extension)) {
@@ -3885,6 +3889,11 @@ export class MobileExplorerView extends ItemView {
 		// A count bubble ("7 items") must never be cut short, so it is
 		// sized to its text (see .is-count in styles.css).
 		if (isCount) this.touchGhostEl.addClass("is-count");
+		// The card shows the same number of title lines as its row (#42).
+		else
+			this.touchGhostEl.addClass(
+				titleLinesClass(titleLinesFor(file instanceof TFile ? "file" : "folder", this.plugin.settings.titleLines)),
+			);
 		// Fix the box at the origin first, then measure. Measuring while
 		// it is still unpositioned lets the browser squeeze it against
 		// whatever space is left at its static position, which is how

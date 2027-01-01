@@ -1336,3 +1336,37 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 .mobile-explorer-video-probe {
 	display: none;
 }
+
+/* Title lines (#42): 1 line is the default look (cut with an ellipsis). 2 or 3
+   lines wrap and then cut with an ellipsis. The row and the drag ghost use the
+   same count, set by a class from titleLines.ts. */
+.mobile-explorer-item.has-title-lines-2 .mobile-explorer-item-name,
+.mobile-explorer-item.has-title-lines-3 .mobile-explorer-item-name {
+	white-space: normal;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.mobile-explorer-item.has-title-lines-2 .mobile-explorer-item-name {
+	-webkit-line-clamp: 2;
+}
+.mobile-explorer-item.has-title-lines-3 .mobile-explorer-item-name {
+	-webkit-line-clamp: 3;
+}
+.mobile-explorer-drag-ghost.has-title-lines-1,
+.mobile-explorer-drag-ghost.has-title-lines-2,
+.mobile-explorer-drag-ghost.has-title-lines-3 {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.mobile-explorer-drag-ghost.has-title-lines-1 {
+	-webkit-line-clamp: 1;
+}
+.mobile-explorer-drag-ghost.has-title-lines-2 {
+	-webkit-line-clamp: 2;
+}
+.mobile-explorer-drag-ghost.has-title-lines-3 {
+	-webkit-line-clamp: 3;
+}
