@@ -51,7 +51,8 @@ import {
 	splitForViewMode,
 } from "./viewMode";
 import { fileTypeIcon, fileTypeLabel } from "./fileType";
-import { isVideoBadgeExtension } from "./mediaThumb";
+import { isVideoBadgeExtension, mediaThumbKind } from "./mediaThumb";
+import { loadVideoDuration, peekVideoDuration } from "./videoDuration";
 import {
 	GHOST_TILE_PX,
 	ghostPlan,
@@ -2836,11 +2837,11 @@ export class MobileExplorerView extends ItemView {
 		this.renderFileTitle(content, file);
 		this.renderPinMarker(item, file.path);
 
-		const metaParts: string[] = [];
-		metaParts.push(this.formatDate(file.stat.mtime));
+		const dateText = this.formatDate(file.stat.mtime);
+		const restParts: string[] = [];
 		const ext = metaExtension(file.extension, !!this.plugin.settings.showNoteExtension);
-		if (ext) metaParts.push(ext);
-		if (this.plugin.settings.showFileSize) metaParts.push(formatSize(file.stat.size));
+		if (ext) restParts.push(ext);
+		if (this.plugin.settings.showFileSize) restParts.push(formatSize(file.stat.size));
 		if (this.plugin.settings.showAttachmentCount) {
 			const embeds = this.app.metadataCache.getFileCache(file)?.embeds ?? [];
 			const n = attachmentCount(
@@ -2848,23 +2849,35 @@ export class MobileExplorerView extends ItemView {
 					(e) => this.app.metadataCache.getFirstLinkpathDest(e.link.split(/[#|]/)[0], file.path)?.path ?? null
 				)
 			);
-			if (n > 0) metaParts.push(n === 1 ? "1 attachment" : `${n} attachments`);
+			if (n > 0) restParts.push(n === 1 ? "1 attachment" : `${n} attachments`);
 		}
+		// Videos show their length right after the date (#41). It is read in
+		// the background and the text is filled in when it arrives.
+		const isVideoRow = mediaThumbKind(file.extension) === "video";
+		const metaText = (duration: string | null) =>
+			[dateText, ...(duration ? [duration] : []), ...restParts].join("  ·  ");
+		const knownDuration = isVideoRow ? peekVideoDuration(file) : null;
+		let metaEl: HTMLElement;
 		if (this.isPreviewableFile(file)) {
 			// Preview on (#1, FTA order): the meta text and tag chips form the
 			// bottom line; the title line and excerpt are placed above it.
 			const foot = content.createDiv({
 				cls: "mobile-explorer-item-meta mobile-explorer-item-foot",
 			});
-			foot.createSpan({
+			metaEl = foot.createSpan({
 				cls: "mobile-explorer-item-meta-text",
-				text: metaParts.join("  ·  "),
+				text: metaText(knownDuration),
 			});
 			this.renderNotePreview(item, content, file);
 		} else {
-			content.createDiv({
+			metaEl = content.createDiv({
 				cls: "mobile-explorer-item-meta",
-				text: metaParts.join("  ·  "),
+				text: metaText(knownDuration),
+			});
+		}
+		if (isVideoRow) {
+			this.showVideoDuration(item, file, (duration) => {
+				metaEl.textContent = metaText(duration);
 			});
 		}
 
@@ -2995,6 +3008,24 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	/** Swap the type icon of a video or PDF row for its thumbnail (#26). */
+	/** Reads the video length once the row is on screen, then hands it to `apply` (#41). */
+	private showVideoDuration(item: HTMLElement, file: TFile, apply: (duration: string) => void) {
+		if (peekVideoDuration(file) !== null) {
+			const known = peekVideoDuration(file);
+			if (known) apply(known);
+			return;
+		}
+		this.whenPreviewVisible(item, () => {
+			loadVideoDuration(file, this.app, () => item.isConnected)
+				.then((duration) => {
+					if (duration && item.isConnected) apply(duration);
+				})
+				.catch((error: unknown) => {
+					console.error("Mobile Explorer: video duration failed", error);
+				});
+		});
+	}
+
 	private showMediaRowThumb(item: HTMLElement, icon: HTMLElement, file: TFile) {
 		const apply = (url: string) => {
 			if (!url || !item.isConnected) return;

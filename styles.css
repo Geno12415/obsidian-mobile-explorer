@@ -1331,3 +1331,8 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	width: 4px;
 	height: 5px;
 }
+
+/* Hidden element that reads a video's length for the row meta line (#41). */
+.mobile-explorer-video-probe {
+	display: none;
+}
