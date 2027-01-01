@@ -1238,7 +1238,7 @@ describe("New note caret and title capital (new-note request)", () => {
 	// Obsidian does.
 	const typeTitle = (text: string) => {
 		const lines = leaf.text.split("\n");
-		lines[4] = lines[4] + text;
+		lines[3] = lines[3] + text;
 		leaf.text = lines.join("\n");
 		editorChange!(leaf.view.editor, leaf.view);
 	};
@@ -1246,21 +1246,21 @@ describe("New note caret and title capital (new-note request)", () => {
 	it("puts the caret right after the # of the empty title", async () => {
 		icon("square-pen")!.click();
 		await tick();
-		expect(leaf.text.split("\n")[4]).toBe("# ");
+		expect(leaf.text.split("\n")[3]).toBe("# ");
 		expect(leaf.opened[0].state.eState).toMatchObject({
 			focus: true,
-			cursor: { from: { line: 4, ch: 2 }, to: { line: 4, ch: 2 } },
+			cursor: { from: { line: 3, ch: 2 }, to: { line: 3, ch: 2 } },
 		});
-		expect(leaf.cursor).toEqual({ line: 4, ch: 2 });
+		expect(leaf.cursor).toEqual({ line: 3, ch: 2 });
 	});
 
 	it("capitalises the first typed letter, then leaves the title alone", async () => {
 		icon("square-pen")!.click();
 		await tick();
 		typeTitle("h");
-		expect(leaf.text.split("\n")[4]).toBe("# H");
+		expect(leaf.text.split("\n")[3]).toBe("# H");
 		typeTitle("ello");
-		expect(leaf.text.split("\n")[4]).toBe("# Hello");
+		expect(leaf.text.split("\n")[3]).toBe("# Hello");
 	});
 
 	it("waits for the keyboard to finish composing before changing the letter", async () => {
@@ -1268,10 +1268,10 @@ describe("New note caret and title capital (new-note request)", () => {
 		await tick();
 		leaf.view.editor.cm.composing = true;
 		typeTitle("h");
-		expect(leaf.text.split("\n")[4]).toBe("# h");
+		expect(leaf.text.split("\n")[3]).toBe("# h");
 		leaf.view.editor.cm.composing = false;
 		editorChange!(leaf.view.editor, leaf.view);
-		expect(leaf.text.split("\n")[4]).toBe("# H");
+		expect(leaf.text.split("\n")[3]).toBe("# H");
 	});
 
 	it("never changes Arabic or other text without case", async () => {
@@ -1279,6 +1279,6 @@ describe("New note caret and title capital (new-note request)", () => {
 		await tick();
 		typeTitle("م");
 		typeTitle("a");
-		expect(leaf.text.split("\n")[4]).toBe("# مa");
+		expect(leaf.text.split("\n")[3]).toBe("# مa");
 	});
 });

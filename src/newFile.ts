@@ -4,6 +4,8 @@
 // utils/newFile.ts getFileCreateString; 24-hour time instead of its 12-hour
 // format, and a trailing newline so typing starts below the heading. The H1
 // is empty (#7 change, 2026-12-31): the file name is not written into it.
+// No blank line between the YAML block and the H1 (GitHub #58, 2027-01-02):
+// the phone showed an empty gap between the "Modified" line and the title.
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
@@ -23,7 +25,7 @@ function formatTimestamp(date: Date): string {
  */
 export function newNoteContent(now: Date, enabled: boolean): string {
 	if (!enabled) return "";
-	return `---\ncreated: ${formatTimestamp(now)}\n---\n\n# \n`;
+	return `---\ncreated: ${formatTimestamp(now)}\n---\n# \n`;
 }
 
 /** The banner text shown at the top of a note: "Modified YYYY-MM-DD HH:mm". */

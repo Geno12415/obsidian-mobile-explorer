@@ -8,15 +8,19 @@ describe("new note content (#7)", () => {
 	});
 	it("starts with created YAML, then an empty H1, when on", () => {
 		expect(newNoteContent(now, true)).toBe(
-			"---\ncreated: 2026-12-30 09:05:07\n---\n\n# \n"
+			"---\ncreated: 2026-12-30 09:05:07\n---\n# \n"
 		);
+	});
+	it("has no blank line between the YAML block and the H1 (#58)", () => {
+		expect(newNoteContent(now, true)).not.toContain("\n\n");
+		expect(newNoteContent(now, true).split("\n")[3]).toBe("# ");
 	});
 	it("never writes a file name into the H1", () => {
 		expect(newNoteContent(now, true)).not.toContain("Untitled");
 	});
 	it("pads single-digit months, days and times", () => {
 		expect(newNoteContent(new Date(2027, 0, 2, 3, 4, 5), true)).toBe(
-			"---\ncreated: 2027-01-02 03:04:05\n---\n\n# \n"
+			"---\ncreated: 2027-01-02 03:04:05\n---\n# \n"
 		);
 	});
 });
@@ -37,7 +41,7 @@ describe("last modified label (#7)", () => {
 describe("new note caret and title capital (new-note request)", () => {
 	it("puts the caret after the # of the empty H1", () => {
 		const content = newNoteContent(new Date(2026, 11, 30, 9, 5, 7), true);
-		expect(newNoteTitleCursor(content)).toEqual({ line: 4, ch: 2 });
+		expect(newNoteTitleCursor(content)).toEqual({ line: 3, ch: 2 });
 	});
 	it("has no caret position when the note is empty (setting off)", () => {
 		expect(newNoteTitleCursor(newNoteContent(new Date(), false))).toBeNull();
