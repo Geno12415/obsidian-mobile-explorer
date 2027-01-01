@@ -47,3 +47,17 @@ describe("canMoveInto", () => {
 		).toBe(true);
 	});
 });
+
+describe("canMoveInto at the vault root (#56)", () => {
+	it("does nothing when a top-level folder is dropped on the root again", () => {
+		expect(canMoveInto([folder("A", "/")], "/")).toBe(false);
+	});
+
+	it("allows a nested folder to move up to the root", () => {
+		expect(canMoveInto([folder("A/B", "A")], "/")).toBe(true);
+	});
+
+	it("refuses a selection that includes the target folder itself", () => {
+		expect(canMoveInto([folder("A", "/"), note("A/x.md", "A")], "A")).toBe(false);
+	});
+});

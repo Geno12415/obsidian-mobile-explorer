@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
 	canMakeMediaThumb,
 	fitThumbSize,
+	gridThumbKind,
+	IMAGE_THUMB_MAX_BYTES,
 	isVideoBadgeExtension,
 	mediaThumbKind,
 	MEDIA_THUMB_EDGE,
@@ -200,5 +202,21 @@ describe("isVideoBadgeExtension (1.0.90, #G)", () => {
 
 	it("leaves the thumbnail kinds unchanged (avi still gets no frame)", () => {
 		expect(mediaThumbKind("avi")).toBeNull();
+	});
+});
+
+describe("grid picture kinds (#56)", () => {
+	it("gives images and videos a grid picture, and nothing else", () => {
+		expect(gridThumbKind("png")).toBe("image");
+		expect(gridThumbKind("JPG")).toBe("image");
+		expect(gridThumbKind("mp4")).toBe("video");
+		expect(gridThumbKind("pdf")).toBeNull();
+		expect(gridThumbKind("md")).toBeNull();
+	});
+
+	it("allows an image up to its own cap, larger than a PDF", () => {
+		expect(canMakeMediaThumb("image", IMAGE_THUMB_MAX_BYTES)).toBe(true);
+		expect(canMakeMediaThumb("image", IMAGE_THUMB_MAX_BYTES + 1)).toBe(false);
+		expect(IMAGE_THUMB_MAX_BYTES).toBeGreaterThan(PDF_THUMB_MAX_BYTES);
 	});
 });

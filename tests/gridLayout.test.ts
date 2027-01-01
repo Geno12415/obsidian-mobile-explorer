@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_GRID_COLUMNS,
 	GRID_COLUMNS_MAX,
+	GRID_CELL_CHROME_CSS_PX,
 	GRID_COLUMNS_MIN,
 	GRID_FALLBACK_WIDTH_CSS_PX,
+	GRID_GAP_CSS_PX,
+	GRID_PADDING_CSS_PX,
 	GRID_PICTURE_BUCKETS,
 	GRID_PICTURE_MAX_EDGE,
 	gridCellCssWidth,
@@ -153,5 +156,58 @@ describe("full Grid columns and long names (#46)", () => {
 	it("gives the 5-column cell the same picture rule as the others", () => {
 		expect(gridPictureCssEdge(360, 5)).toBeGreaterThan(40);
 		expect(gridPictureCssEdge(360, 2)).toBeGreaterThan(gridPictureCssEdge(360, 5));
+	});
+});
+
+// Layout math for the Full Grid and image grid (#56): widths add up, bad column
+// counts fall back to the nearest valid count, and pictures never go negative.
+describe("grid layout math (#56)", () => {
+	it("fits the cells, gaps and padding exactly into the width", () => {
+		for (const cols of [2, 3, 4, 5]) {
+			const cell = gridCellCssWidth(360, cols);
+			const total =
+				cell * cols +
+				GRID_GAP_CSS_PX * (cols - 1) +
+				GRID_PADDING_CSS_PX * 2;
+			expect(total).toBeCloseTo(360, 6);
+		}
+	});
+
+	it("uses the fallback width for zero and negative widths", () => {
+		expect(gridCellCssWidth(0, 3)).toBeCloseTo(gridCellCssWidth(GRID_FALLBACK_WIDTH_CSS_PX, 3), 6);
+		expect(gridCellCssWidth(-20, 3)).toBeCloseTo(gridCellCssWidth(GRID_FALLBACK_WIDTH_CSS_PX, 3), 6);
+	});
+
+	it("treats a column count outside 2 to 5 as the nearest valid count", () => {
+		expect(gridCellCssWidth(360, 9)).toBeCloseTo(gridCellCssWidth(360, GRID_COLUMNS_MAX), 6);
+		expect(gridCellCssWidth(360, 1)).toBeCloseTo(gridCellCssWidth(360, GRID_COLUMNS_MIN), 6);
+		expect(gridCellCssWidth(360, Number.NaN)).toBeCloseTo(gridCellCssWidth(360, DEFAULT_GRID_COLUMNS), 6);
+	});
+
+	it("never goes negative for a very narrow grid", () => {
+		expect(gridCellCssWidth(10, 5)).toBe(0);
+		expect(gridPictureCssEdge(10, 5)).toBe(0);
+	});
+
+	it("takes the picture edge from the cell width minus the chrome", () => {
+		const cell = gridCellCssWidth(360, 3);
+		expect(gridPictureCssEdge(360, 3)).toBeCloseTo(cell - GRID_CELL_CHROME_CSS_PX, 6);
+	});
+
+	it("asks for a bigger picture on a high-density screen", () => {
+		const phone1x = gridPictureBucket(360, 3, 1);
+		const phone3x = gridPictureBucket(360, 3, 3);
+		expect(phone3x).toBeGreaterThan(phone1x);
+		expect(GRID_PICTURE_BUCKETS).toContain(phone3x);
+	});
+
+	it("caps the picture at the largest bucket on a very wide grid", () => {
+		expect(gridPictureBucket(4000, 2, 3)).toBe(GRID_PICTURE_MAX_EDGE);
+	});
+
+	it("gives a column class that matches the normalized count", () => {
+		expect(gridColumnsClass(9)).toBe(gridColumnsClass(GRID_COLUMNS_MAX));
+		expect(gridColumnsClass(1)).toBe(gridColumnsClass(GRID_COLUMNS_MIN));
+		expect(gridColumnsClass(Number.NaN)).toBe(gridColumnsClass(DEFAULT_GRID_COLUMNS));
 	});
 });

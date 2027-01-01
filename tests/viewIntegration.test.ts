@@ -1169,3 +1169,29 @@ describe("Pictures in the list order (#50)", () => {
 		expect(src).toContain('if (typeof this.settings.pictureGridInOrder !== "boolean") this.settings.pictureGridInOrder = false;');
 	});
 });
+
+describe("Full Grid picture fallback (#56)", () => {
+	beforeEach(() => {
+		vault.add("A/photo.png");
+		vault.add("A/paper.pdf");
+	});
+
+	it("keeps the type icon on a picture tile when no picture is made, and never gives a PDF one", async () => {
+		settings.viewMode = "tiles";
+		settings.thumbnailLevel = 2;
+		view.onSettingsChanged();
+		await enter("A");
+		const tileFor = (name: string) =>
+			[...view.contentEl.querySelectorAll(".mobile-explorer-grid-item")].find(
+				(el: any) => el.querySelector(".mobile-explorer-grid-name")?.textContent === name
+			) as HTMLElement | undefined;
+		const photo = tileFor("photo");
+		expect(photo).toBeTruthy();
+		expect(photo!.querySelector(".mobile-explorer-grid-icon")).not.toBeNull();
+		expect(photo!.querySelector(".mobile-explorer-grid-image")).toBeNull();
+		const paper = tileFor("paper");
+		expect(paper).toBeTruthy();
+		expect(paper!.querySelector(".mobile-explorer-grid-image")).toBeNull();
+		expect(paper!.querySelector(".mobile-explorer-grid-icon")).not.toBeNull();
+	});
+});
