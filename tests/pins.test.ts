@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prunePins, rebasePath, rebasePins, sortEntries, splitPinnedNotes, type Entry, type SortOrder } from "../src/pins";
+import { fileExtension, prunePins, rebasePath, rebasePins, sortEntries, splitPinnedNotes, type Entry, type SortOrder } from "../src/pins";
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const file = (path: string, mtime = 0, ctime = 0): Entry => ({ path, name: baseName(path), isFolder: false, mtime, ctime });
@@ -120,5 +120,67 @@ describe("natural name order", () => {
 			sortEntries(items, order, new Set()).map((e) => e.name);
 		expect(names("alphabetical")).toEqual(["Note 1", "Note 2", "Note 10"]);
 		expect(names("alphabeticalReverse")).toEqual(["Note 10", "Note 2", "Note 1"]);
+	});
+});
+
+describe("file extension (1.0.92)", () => {
+	it("reads the extension in lowercase, without the dot", () => {
+		expect(fileExtension("Note.MD")).toBe("md");
+		expect(fileExtension("photo.final.png")).toBe("png");
+		expect(fileExtension("archive.tar.gz")).toBe("gz");
+	});
+	it("has no extension for a name without a dot or a dot file", () => {
+		expect(fileExtension("README")).toBe("");
+		expect(fileExtension(".gitignore")).toBe("");
+		expect(fileExtension("trailing.")).toBe("");
+	});
+});
+
+describe("sorting by type (1.0.92)", () => {
+	const items = [
+		file("b.png"),
+		file("zeta.md"),
+		file("a.pdf"),
+		file("alpha.md"),
+		file("README"),
+		file("c.PNG"),
+		folder("Folder B"),
+		folder("Folder A"),
+	];
+	it("orders the notes by extension, then by name inside the same extension", () => {
+		expect(names(sortEntries(items, "byType", new Set()))).toEqual([
+			"Folder A",
+			"Folder B",
+			"README",
+			"alpha.md",
+			"zeta.md",
+			"a.pdf",
+			"b.png",
+			"c.PNG",
+		]);
+	});
+	it("reverses the whole order for Z to A and keeps folders by name A to Z", () => {
+		expect(names(sortEntries(items, "byTypeReverse", new Set()))).toEqual([
+			"Folder A",
+			"Folder B",
+			"c.PNG",
+			"b.png",
+			"a.pdf",
+			"zeta.md",
+			"alpha.md",
+			"README",
+		]);
+	});
+	it("keeps pinned notes first inside the type order", () => {
+		expect(names(sortEntries(items, "byType", new Set(["zeta.md"])))).toEqual([
+			"Folder A",
+			"Folder B",
+			"zeta.md",
+			"README",
+			"alpha.md",
+			"a.pdf",
+			"b.png",
+			"c.PNG",
+		]);
 	});
 });

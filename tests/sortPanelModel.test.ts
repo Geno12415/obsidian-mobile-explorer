@@ -13,6 +13,7 @@ import {
 import { DEFAULT_GRID_COLUMNS, GRID_COLUMNS_MAX, GRID_COLUMNS_MIN } from "../src/gridLayout";
 import type { SortOrder } from "../src/pins";
 
+// The eight orders of 1.0.90 (stored values must not change) plus the two of Type (1.0.92).
 const EIGHT_ORDERS: SortOrder[] = [
 	"alphabetical",
 	"alphabeticalReverse",
@@ -22,9 +23,10 @@ const EIGHT_ORDERS: SortOrder[] = [
 	"byCreatedTimeReverse",
 	"bySize",
 	"bySizeReverse",
+	"byType",
+	"byTypeReverse",
 ];
 
-// The stored sort values must not change (1.0.90): the same eight orders.
 const TITLES: Record<string, string> = {
 	alphabetical: "Name: A → Z",
 	alphabeticalReverse: "Name: Z → A",
@@ -34,21 +36,24 @@ const TITLES: Record<string, string> = {
 	byCreatedTimeReverse: "Created time: oldest first",
 	bySize: "File size: largest first",
 	bySizeReverse: "File size: smallest first",
+	byType: "Type: A → Z",
+	byTypeReverse: "Type: Z → A",
 };
 
 describe("sort menu fields", () => {
-	it("has four fields, one per criterion", () => {
+	it("has five fields, one per criterion", () => {
 		expect(SORT_ROWS.map((r) => r.label)).toEqual([
 			"Name",
 			"Modified time",
 			"Created time",
 			"File size",
+			"Type",
 		]);
 	});
 
-	it("offers each of the eight sort orders exactly once", () => {
+	it("offers each of the ten sort orders exactly once", () => {
 		const offered = allSortOrders();
-		expect(offered).toHaveLength(8);
+		expect(offered).toHaveLength(10);
 		expect([...offered].sort()).toEqual([...EIGHT_ORDERS].sort());
 	});
 
@@ -76,6 +81,8 @@ describe("sort menu fields", () => {
 			byCreatedTimeReverse: "Oldest first",
 			bySize: "Largest first",
 			bySizeReverse: "Smallest first",
+			byType: "A → Z",
+			byTypeReverse: "Z → A",
 		});
 	});
 
@@ -119,6 +126,13 @@ describe("sort menu fields", () => {
 		expect(nextSortOrder("byModifiedTimeReverse", "created")).toBe("byCreatedTime");
 		expect(nextSortOrder("byCreatedTimeReverse", "size")).toBe("bySize");
 		expect(nextSortOrder("bySize", "name")).toBe("alphabetical");
+	});
+
+	it("flips the type direction and selects Type with A → Z first", () => {
+		expect(nextSortOrder("byType", "type")).toBe("byTypeReverse");
+		expect(nextSortOrder("byTypeReverse", "type")).toBe("byType");
+		expect(nextSortOrder("bySizeReverse", "type")).toBe("byType");
+		expect(nextSortOrder("byType", "size")).toBe("bySize");
 	});
 });
 

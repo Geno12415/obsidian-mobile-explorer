@@ -9,10 +9,22 @@ export type SortOrder =
 	| "byCreatedTime"
 	| "byCreatedTimeReverse"
 	| "bySize"
-	| "bySizeReverse";
+	| "bySizeReverse"
+	| "byType"
+	| "byTypeReverse";
 
 export function isSizeOrder(order: SortOrder): boolean {
 	return order === "bySize" || order === "bySizeReverse";
+}
+
+/**
+ * The extension of a file name, lowercase, without the dot ("md" for "Note.MD").
+ * A name with no dot, or a dot file such as ".gitignore", has no extension: "".
+ */
+export function fileExtension(name: string): string {
+	const dot = name.lastIndexOf(".");
+	if (dot <= 0) return "";
+	return name.slice(dot + 1).toLowerCase();
 }
 
 export interface Entry {
@@ -49,6 +61,11 @@ const nameCollator = new Intl.Collator(undefined, { numeric: true });
 
 export function compareNames(a: string, b: string): number {
 	return nameCollator.compare(a, b);
+}
+
+/** By extension, then by name inside the same extension (1.0.92, sort by type). */
+function compareByType(a: string, b: string): number {
+	return compareNames(fileExtension(a), fileExtension(b)) || compareNames(a, b);
 }
 
 /** Shortcuts follow a renamed or moved folder, like pins and the home folder. */
@@ -89,6 +106,11 @@ export function sortEntries<T extends Entry>(
 				return bySize(b, a) || byName(a, b);
 			case "bySizeReverse":
 				return bySize(a, b) || byName(a, b);
+			case "byType":
+				return compareByType(a.name, b.name);
+			case "byTypeReverse":
+				// Z to A: the whole order is reversed, folders keep their own rule.
+				return compareByType(b.name, a.name);
 			default:
 				return byName(a, b);
 		}

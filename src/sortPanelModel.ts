@@ -1,16 +1,17 @@
 // Pure rules for the sort and view menu (the sort button in the header).
 // No Obsidian imports here, so these run under plain vitest.
 //
-// The menu lists four sort fields, each with its two directions. The active
+// The menu lists the sort fields, each with its two directions. The active
 // field shows a check and its direction. Tapping the active field flips the
 // direction; tapping another field picks it with its default direction (the
-// first of its pair). The eight stored sort orders are unchanged (1.0.90).
+// first of its pair). The eight stored sort orders of 1.0.90 are unchanged;
+// "Type" adds two more (1.0.92).
 
 import type { SortOrder } from "./pins";
 import type { ViewMode } from "./viewMode";
 import { GRID_COLUMNS_MAX, GRID_COLUMNS_MIN } from "./gridLayout";
 
-export type SortField = "name" | "modified" | "created" | "size";
+export type SortField = "name" | "modified" | "created" | "size" | "type";
 
 /** Which direction of a field is on: the first of the pair, or the second. */
 export type SortSide = "first" | "second";
@@ -75,6 +76,12 @@ export const SORT_ROWS: readonly SortRow[] = [
 			text: "Smallest first",
 			title: "File size: smallest first",
 		},
+	},
+	{
+		id: "type",
+		label: "Type",
+		first: { order: "byType", text: "A → Z", title: "Type: A → Z" },
+		second: { order: "byTypeReverse", text: "Z → A", title: "Type: Z → A" },
 	},
 ];
 
