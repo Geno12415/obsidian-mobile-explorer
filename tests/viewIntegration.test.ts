@@ -1089,14 +1089,14 @@ describe("Pictures in the list order (#50)", () => {
 	// a grid block shows "grid" and its names, a section label shows its text.
 	function blocks(): string[] {
 		const out: string[] = [];
-		for (const child of [...view.listEl.children] as HTMLElement[]) {
+		for (const child of Array.from(view.listEl.children) as HTMLElement[]) {
 			if (child.classList.contains("mobile-explorer-grid")) {
-				const names = [...child.querySelectorAll(".mobile-explorer-grid-name")].map((el) => el.textContent);
+				const names = Array.from(child.querySelectorAll(".mobile-explorer-grid-name")).map((el) => el.textContent);
 				out.push(`grid:${names.join(",")}`);
 				continue;
 			}
 			const label = child.querySelector(".mobile-explorer-section-label")?.textContent;
-			const rows = [...child.querySelectorAll(".mobile-explorer-item-name")].map((el) => el.textContent);
+			const rows = Array.from(child.querySelectorAll(".mobile-explorer-item-name")).map((el) => el.textContent);
 			out.push(`${label ? `[${label}] ` : ""}${rows.join(",")}`);
 		}
 		return out;
