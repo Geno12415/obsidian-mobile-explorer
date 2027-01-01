@@ -9,6 +9,11 @@ export default tseslint.config(
 		ignores: ["main.js", "esbuild.config.mjs", "src/fonts/*.ts"],
 	},
 	{
+		// Integration tests and their Obsidian stand-in reach into private
+		// state and fake app objects, so ESLint skips them (tsc still checks them).
+		ignores: ["tests/helpers/**", "tests/*Integration.test.ts"],
+	},
+	{
 		languageOptions: {
 			parserOptions: {
 				projectService: true,

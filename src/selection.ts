@@ -76,3 +76,15 @@ export function dragActionZones(pinAvailable: boolean): DragZone[] {
 export function navigationKeepsSelection(spring: boolean, dragging: boolean): boolean {
 	return spring && dragging;
 }
+
+/**
+ * The line under the delete question when folders are selected, so the user
+ * knows how much goes with them. "" when no folder is selected.
+ */
+export function folderContentsNote(folders: number, files: number): string {
+	if (folders === 0) return "";
+	const what = folders === 1 ? "1 folder" : `${folders} folders`;
+	const inside =
+		files === 0 ? "no files" : files === 1 ? "1 file" : `${files} files`;
+	return `Includes ${what} with ${inside} inside.`;
+}

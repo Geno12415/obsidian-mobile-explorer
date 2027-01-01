@@ -106,3 +106,19 @@ describe("pin store", () => {
 		expect(prunePins(["a.md", "d.md"], "d.md")).toEqual(["a.md"]);
 	});
 });
+
+describe("natural name order", () => {
+	it("sorts Note 2 before Note 10, both directions", () => {
+		const items = ["Note 10", "Note 2", "Note 1"].map((name) => ({
+			path: name,
+			name,
+			isFolder: false,
+			mtime: 0,
+			ctime: 0,
+		}));
+		const names = (order: "alphabetical" | "alphabeticalReverse") =>
+			sortEntries(items, order, new Set()).map((e) => e.name);
+		expect(names("alphabetical")).toEqual(["Note 1", "Note 2", "Note 10"]);
+		expect(names("alphabeticalReverse")).toEqual(["Note 10", "Note 2", "Note 1"]);
+	});
+});

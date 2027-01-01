@@ -12,7 +12,8 @@ import {
 	setTooltip,
 } from "obsidian";
 import type MobileExplorerPlugin from "./main";
-import { isPathAtOrUnder, isSizeOrder, sortEntries, splitPinnedNotes } from "./pins";
+import { isPathAtOrUnder, isSizeOrder, rebasePath, sortEntries, splitPinnedNotes } from "./pins";
+import { calendarDaysAgo, startOfDay } from "./dates";
 import { SortPanel, type SortPanelActions, type SortPanelState } from "./sortPanel";
 import { isShownFile } from "./filters";
 import { canMoveInto, type DragSource } from "./dropTarget";
@@ -63,6 +64,7 @@ import {
 	type NotePreview,
 } from "./previewCache";
 import {
+	folderContentsNote,
 	allRowsSelected,
 	dragActionZones,
 	headerVariant,
@@ -1266,17 +1268,27 @@ export class MobileExplorerView extends ItemView {
 		);
 		this.registerEvent(
 			this.app.vault.on("create", (file) => {
-				if (this.isPathInCurrentFolder(file.path)) this.debouncedRefresh();
-				else this.updateSubfolderCount(file.path);
+				if (this.showingRecents || this.isPathInCurrentFolder(file.path)) {
+					this.debouncedRefresh();
+				} else this.updateSubfolderCount(file.path);
 			})
 		);
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
 				invalidateNotePreview(file.path);
+				// A deleted item must not stay selected: a new file at the
+				// same path would come up already selected.
+				for (const path of this.selectedPaths) {
+					if (isPathAtOrUnder(path, file.path)) this.selectedPaths.delete(path);
+				}
 				// If the current folder (or one of its ancestors) was deleted,
 				// fall back to home so we're not showing a defunct folder.
 				if (this.isCurrentFolderAtOrUnder(file.path)) {
 					this.setFolder(this.home);
+					return;
+				}
+				if (this.showingRecents) {
+					this.debouncedRefresh();
 					return;
 				}
 				// Note: Obsidian nulls file.parent before firing "delete", so the
@@ -1288,12 +1300,26 @@ export class MobileExplorerView extends ItemView {
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
 				invalidateNotePreview(oldPath);
+				// The selection follows a renamed item or folder.
+				for (const path of [...this.selectedPaths]) {
+					if (!isPathAtOrUnder(path, oldPath)) continue;
+					this.selectedPaths.delete(path);
+					this.selectedPaths.add(rebasePath(path, oldPath, file.path));
+				}
 				if (
 					oldPath === this.currentFolder.path &&
 					file instanceof TFolder
 				) {
 					this.currentFolder = file;
 					this.renderHeader();
+					this.debouncedRefresh();
+					return;
+				}
+				// An ancestor moved (the TFolder already has its new path), or
+				// Recents is showing: the rows are stale.
+				if (this.showingRecents || this.isCurrentFolderAtOrUnder(file.path)) {
+					this.renderHeader();
+					this.debouncedRefresh();
 					return;
 				}
 				if (
@@ -1391,10 +1417,7 @@ export class MobileExplorerView extends ItemView {
 			this.recordHistory();
 		}
 		this.showingRecents = false;
-		if (!keepSelection) {
-			this.selectedPaths.clear();
-			this.selectionMode = false;
-		}
+		if (!keepSelection) this.resetSelection();
 		this.currentFolder = folder;
 		this.renderHeader();
 		this.renderList(restorePath);
@@ -1417,6 +1440,7 @@ export class MobileExplorerView extends ItemView {
 			this.animateTransition("back", () => {
 				this.recordHistory();
 				this.showingRecents = false;
+				this.resetSelection();
 				this.renderHeader();
 				this.renderList();
 			});
@@ -1508,8 +1532,7 @@ export class MobileExplorerView extends ItemView {
 	private applyLocation(target: TFolder | "recents", direction: "forward" | "back") {
 		const cameFrom = this.showingRecents ? undefined : this.currentFolder.path;
 		this.animateTransition(direction, () => {
-			this.selectedPaths.clear();
-			this.selectionMode = false;
+			this.resetSelection();
 			if (target === "recents") {
 				this.showingRecents = true;
 			} else {
@@ -1643,7 +1666,9 @@ export class MobileExplorerView extends ItemView {
 			{ passive: false }
 		);
 
-		this.wrapperEl.addEventListener("touchend", (e) => {
+		// Ends the gesture: on a lift past 40% of the width it goes up a
+		// level, otherwise (or when the touch is cancelled) it snaps back.
+		const settleSwipe = (endX: number | null) => {
 			tracking = false;
 			if (!prevList) return;
 
@@ -1652,8 +1677,7 @@ export class MobileExplorerView extends ItemView {
 			const outgoing = this.listEl;
 			const parent = this.parentForNav();
 
-			const touch = e.changedTouches[0];
-			const dx = touch ? touch.clientX - startX : 0;
+			const dx = endX === null ? 0 : endX - startX;
 			const complete = !!parent && dx > width * 0.4;
 
 			this.isAnimating = true;
@@ -1669,9 +1693,11 @@ export class MobileExplorerView extends ItemView {
 					outgoing.remove();
 					incoming.setCssStyles({ transition: "" });
 					this.listEl = incoming;
-					this.recordHistory();
-					this.currentFolder = parent;
-					this.renderHeader();
+					// setFolder records history, clears the selection and
+					// rebuilds the rows, so itemEls matches what is on screen.
+					// Passing the folder just left keeps its row highlighted,
+					// as it was while the finger dragged the parent into view.
+					this.setFolder(parent, this.currentFolder.path);
 					this.isAnimating = false;
 				});
 			} else {
@@ -1683,7 +1709,11 @@ export class MobileExplorerView extends ItemView {
 					this.isAnimating = false;
 				});
 			}
+		};
+		this.wrapperEl.addEventListener("touchend", (e) => {
+			settleSwipe(e.changedTouches[0]?.clientX ?? null);
 		});
+		this.wrapperEl.addEventListener("touchcancel", () => settleSwipe(null));
 	}
 
 	private onSettle(el: HTMLElement, cb: () => void) {
@@ -1793,9 +1823,7 @@ export class MobileExplorerView extends ItemView {
 		}
 
 		if (this.showingRecents) {
-			const allFiles = this.getAllVaultFiles().filter((f) =>
-				isShownFile(f.name, !!this.plugin.settings.hideAttachments)
-			);
+			const allFiles = this.getAllVaultFiles();
 			const mode = this.plugin.settings.counterMode ?? "current";
 			if (mode !== "hidden") {
 				const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
@@ -1873,10 +1901,9 @@ export class MobileExplorerView extends ItemView {
 		});
 		const actions = titleRow.createDiv("mobile-explorer-actions");
 		// Select all / Deselect all (#6), like FTA's selection header. Acts
-		// on the rows currently in the list; Recents rows are not tracked in
-		// itemEls, so the button only appears in the folder view. Not a drop
-		// target (#16).
-		const renderedPaths = [...this.itemEls.keys()];
+		// on the rows currently in the list; the button only appears in the
+		// folder view, not in Recents. Not a drop target (#16).
+		const renderedPaths = this.showingRecents ? [] : [...this.itemEls.keys()];
 		if (renderedPaths.length > 0) {
 			const allSelected = allRowsSelected(renderedPaths, this.selectedPaths);
 			const selectAllBtn = actions.createDiv("mobile-explorer-action-btn");
@@ -1933,8 +1960,7 @@ export class MobileExplorerView extends ItemView {
 		const deleteBtn = actions.createDiv("mobile-explorer-action-btn");
 		setIcon(deleteBtn, "trash-2");
 		deleteBtn.addEventListener("click", () => {
-			if (this.selectedPaths.size === 0) return;
-			void this.trashItems(this.getSelectedItems());
+			this.confirmTrash(this.getSelectedItems());
 		});
 		this.markDragZone(deleteBtn, "trash");
 		const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle");
@@ -1987,10 +2013,73 @@ export class MobileExplorerView extends ItemView {
 		this.exitSelectionMode();
 	}
 
-	/** Move `items` to the trash, then leave selection mode. */
+	/**
+	 * Ask, then trash. Every delete of more than the one long-pressed item
+	 * goes through here: the selection bar, the selection menu and a drop on
+	 * the trash button.
+	 */
+	private confirmTrash(items: TAbstractFile[]) {
+		if (items.length === 0) return;
+		let folders = 0;
+		let files = 0;
+		const count = (folder: TFolder) => {
+			for (const child of folder.children) {
+				if (child instanceof TFolder) count(child);
+				else files++;
+			}
+		};
+		for (const item of items) {
+			if (item instanceof TFolder) {
+				folders++;
+				count(item);
+			}
+		}
+		new ConfirmTrashModal(
+			this.app,
+			items.length,
+			() => void this.trashItems(items),
+			folderContentsNote(folders, files)
+		).open();
+	}
+
+	/**
+	 * Move `items` to the trash, then leave selection mode. One failure does
+	 * not stop the rest, and the user is told how many failed.
+	 */
 	private async trashItems(items: TAbstractFile[]) {
-		for (const f of items) await this.app.fileManager.trashFile(f);
+		let failed = 0;
+		for (const item of items) {
+			try {
+				await this.app.fileManager.trashFile(item);
+			} catch (err) {
+				failed++;
+				console.error("Mobile Explorer: could not trash", item.path, err);
+			}
+		}
+		if (failed > 0) {
+			new Notice(`Moved ${items.length - failed} to trash, ${failed} failed`);
+		}
 		this.exitSelectionMode();
+	}
+
+	private resetSelection() {
+		this.selectedPaths.clear();
+		this.selectionMode = false;
+	}
+
+	/**
+	 * Keeps the selection to rows that are on screen, so no action can reach
+	 * something the user cannot see. A running drag is left alone: a spring
+	 * navigation keeps its selection until the drag ends (#16).
+	 */
+	private syncSelection() {
+		if (this.draggedPaths.length > 0) return;
+		for (const path of this.selectedPaths) {
+			if (!this.itemEls.has(path)) this.selectedPaths.delete(path);
+		}
+		if (!this.selectionMode) return;
+		if (this.selectedPaths.size === 0) this.exitSelectionMode();
+		else this.renderHeader();
 	}
 
 	/** Makes a selection-bar button a drop target for the dragged items (#16). */
@@ -2024,9 +2113,7 @@ export class MobileExplorerView extends ItemView {
 					this.promptMove(items);
 					break;
 				case "trash":
-					new ConfirmTrashModal(this.app, items.length, () => {
-						void this.trashItems(items);
-					}).open();
+					this.confirmTrash(items);
 					break;
 				case "up":
 					if (target) {
@@ -2120,18 +2207,25 @@ export class MobileExplorerView extends ItemView {
 			this.animateTransition("forward", () => {
 				this.recordHistory();
 				this.showingRecents = true;
+				this.resetSelection();
 				this.renderHeader();
 				this.renderList();
 			});
 		});
 	}
 
-	/** Every file under the home folder, most recently modified first. */
+	/**
+	 * Every shown file under the home folder, most recently modified first.
+	 * The Recents entry, its header count and its list all read this.
+	 */
 	private getAllVaultFiles(): TFile[] {
 		const files: TFile[] = [];
+		const hide = !!this.plugin.settings.hideAttachments;
 		const collect = (folder: TFolder) => {
 			for (const child of folder.children) {
-				if (child instanceof TFile) files.push(child);
+				if (child instanceof TFile) {
+					if (isShownFile(child.name, hide)) files.push(child);
+				}
 				else if (child instanceof TFolder) collect(child);
 			}
 		};
@@ -2184,7 +2278,10 @@ export class MobileExplorerView extends ItemView {
 		});
 		this.renderPinMarker(item, file.path);
 
-		item.addEventListener("click", () => this.openFile(file));
+		if (this.selectedPaths.has(file.path)) item.addClass("is-selected");
+		// Tracked like folder rows, so selecting and renaming work here too.
+		this.itemEls.set(file.path, item);
+		this.bindFileClick(item, file);
 		this.addContextMenu(item, file);
 	}
 
@@ -2192,10 +2289,10 @@ export class MobileExplorerView extends ItemView {
 		files: TFile[]
 	): { label: string; files: TFile[] }[] {
 		const now = new Date();
-		const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-		const yesterday = new Date(today.getTime() - 86400000);
-		const weekAgo = new Date(today.getTime() - 7 * 86400000);
-		const monthAgo = new Date(today.getTime() - 30 * 86400000);
+		const today = startOfDay(now);
+		const yesterday = startOfDay(now, 1);
+		const weekAgo = startOfDay(now, 7);
+		const monthAgo = startOfDay(now, 30);
 
 		const groups: Map<string, { label: string; files: TFile[] }> = new Map();
 
@@ -2234,10 +2331,11 @@ export class MobileExplorerView extends ItemView {
 	private formatDate(ts: number): string {
 		const d = new Date(ts);
 		const now = new Date();
-		const diffMs = now.getTime() - d.getTime();
-		const diffDays = Math.floor(diffMs / 86400000);
+		// Calendar days, as in the Recents groups: 11pm last night is
+		// "Yesterday", not a time of day.
+		const diffDays = calendarDaysAgo(d, now);
 
-		if (diffDays === 0) {
+		if (diffDays <= 0) {
 			return d.toLocaleTimeString(undefined, {
 				hour: "numeric",
 				minute: "2-digit",
@@ -2265,13 +2363,12 @@ export class MobileExplorerView extends ItemView {
 
 	private renderList(restorePath?: string) {
 		if (this.showingRecents) {
-			// Recents rows are not tracked; drop the folder rows still in the map
-			// so Select all never acts on rows that are not on screen (#6).
 			this.itemEls.clear();
 			this.renderRecentsInto(this.listEl);
 		} else {
 			this.renderFolderInto(this.listEl, this.currentFolder, restorePath);
 		}
+		this.syncSelection();
 	}
 
 	private renderFolderInto(
@@ -2860,7 +2957,8 @@ export class MobileExplorerView extends ItemView {
 
 	/** Rebuild one row's preview after its note or metadata changed. */
 	private updateNotePreview(file: TFile) {
-		if (!this.isPreviewableFile(file)) return;
+		// Recents rows have no preview.
+		if (this.showingRecents || !this.isPreviewableFile(file)) return;
 		const item = this.itemEls.get(file.path);
 		const content = item?.querySelector<HTMLElement>(
 			".mobile-explorer-item-content"
@@ -3028,10 +3126,7 @@ export class MobileExplorerView extends ItemView {
 				.setTitle(`Delete ${items.length} item${items.length !== 1 ? "s" : ""}`)
 				.setIcon("lucide-trash-2")
 				.setWarning(true)
-				.onClick(async () => {
-					for (const f of items) await this.app.fileManager.trashFile(f);
-					this.clearSelection();
-				})
+				.onClick(() => this.confirmTrash(items))
 		);
 		menu.showAtPosition({ x, y });
 		return menu;
@@ -3420,9 +3515,9 @@ export class MobileExplorerView extends ItemView {
 
 	private async duplicateFile(file: TFile) {
 		const parent = file.parent ?? this.app.vault.getRoot();
-		const basePath = parent.path
-			? `${parent.path}/${file.basename}`
-			: file.basename;
+		// The root's path is "/", which must not be used as a prefix.
+		const prefix = parent.isRoot() ? "" : `${parent.path}/`;
+		const basePath = `${prefix}${file.basename}`;
 		// Find a unique name for the copy.
 		let newPath = `${basePath} copy.${file.extension}`;
 		let counter = 1;
@@ -3430,7 +3525,11 @@ export class MobileExplorerView extends ItemView {
 			counter++;
 			newPath = `${basePath} copy ${counter}.${file.extension}`;
 		}
-		await this.app.vault.copy(file, newPath);
+		try {
+			await this.app.vault.copy(file, newPath);
+		} catch {
+			new Notice(`Could not duplicate "${file.name}"`);
+		}
 	}
 
 	// --- Multi-selection (desktop) ---
@@ -3518,6 +3617,8 @@ export class MobileExplorerView extends ItemView {
 		this.lastDragPoint = null;
 		this.removeEdgeStrip();
 		this.releaseParkedLists();
+		// A spring navigation may have left the selection behind off screen.
+		this.syncSelection();
 		// Drop or cancel: the header goes back to its normal form.
 		if (this.selectionMode || wasDragging) this.renderHeader();
 	}

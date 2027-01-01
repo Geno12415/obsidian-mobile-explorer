@@ -13,6 +13,11 @@ permissions:
   id-token: write
   attestations: write
 
+# One release at a time: two pushes must not bump the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -32,6 +37,9 @@ jobs:
       # Runs before the version bump so a lint failure produces no release.
       - name: Lint
         run: npm run lint
+
+      - name: Test
+        run: npm test
 
       - name: Bump patch version
         id: bump

@@ -1,8 +1,8 @@
 import { App, Modal, Setting } from "obsidian";
 
 /**
- * Asks before a drag-and-drop onto the Trash button moves items to the
- * trash (#16, 1.0.80). Nothing is trashed unless the user confirms.
+ * Asks before selected or dragged items are moved to the trash (#16,
+ * 1.0.80). Nothing is trashed unless the user confirms.
  */
 export class ConfirmTrashModal extends Modal {
 	private confirmed = false;
@@ -10,7 +10,9 @@ export class ConfirmTrashModal extends Modal {
 	constructor(
 		app: App,
 		private readonly count: number,
-		private readonly onConfirm: () => void
+		private readonly onConfirm: () => void,
+		/** What the selected folders hold, shown under the question. */
+		private readonly detail = ""
 	) {
 		super(app);
 	}
@@ -18,6 +20,7 @@ export class ConfirmTrashModal extends Modal {
 	onOpen() {
 		const { contentEl } = this;
 		this.setTitle(this.count === 1 ? "Move this item to trash?" : `Move ${this.count} items to trash?`);
+		if (this.detail) contentEl.createEl("p", { text: this.detail });
 		new Setting(contentEl)
 			.addButton((btn) =>
 				btn.setButtonText("Cancel").onClick(() => this.close())

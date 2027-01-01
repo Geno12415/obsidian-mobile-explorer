@@ -25,6 +25,13 @@ export function isDefaultNoteName(basename: string): boolean {
  * first heading is empty (for example a bare "# " from #7).
  */
 export function firstHeadingText(content: string): string | null {
+	return firstHeading(content)?.text ?? null;
+}
+
+/** The first heading and the (0-based) line it is on, or null. */
+export function firstHeading(
+	content: string
+): { text: string; line: number } | null {
 	const lines = content.split(/\r?\n/);
 	let start = 0;
 	if (lines[0] !== undefined && lines[0].trim() === "---") {
@@ -45,7 +52,7 @@ export function firstHeadingText(content: string): string | null {
 		}
 		if (inFence) continue;
 		const m = /^#{1,6}(?:\s+(.*))?$/.exec(line);
-		if (m) return (m[1] ?? "").trim();
+		if (m) return { text: (m[1] ?? "").trim(), line: i };
 	}
 	return null;
 }

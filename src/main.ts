@@ -21,11 +21,19 @@ import {
 import { clearNotePreviewCache } from "./previewCache";
 import { clearMediaThumbCache } from "./mediaThumbLoader";
 import { clampPreviewLines, clampThumbnailMax } from "./preview";
-import { isPathAtOrUnder, prunePins, rebasePath, rebasePins, type SortOrder } from "./pins";
+import {
+	compareNames,
+	isPathAtOrUnder,
+	prunePins,
+	rebasePath,
+	rebasePins,
+	rebaseShortcuts,
+	type SortOrder,
+} from "./pins";
 import type { CounterMode } from "./counters";
 import { printNote } from "./print";
 import { CUSTOM_ICON_SVG } from "./fileType";
-import { autoRenameTarget, isDefaultNoteName } from "./autoRename";
+import { autoRenameTarget, firstHeading, isDefaultNoteName } from "./autoRename";
 import { migrateSettings } from "./settingsMigration";
 import {
 	DEFAULT_GRID_COLUMNS,
@@ -308,6 +316,17 @@ export default class MobileExplorerPlugin extends Plugin {
 			})
 		);
 
+		// Header shortcuts follow a renamed or moved folder.
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				if (!(file instanceof TFolder)) return;
+				const next = rebaseShortcuts(this.settings.shortcuts, oldPath, file.path);
+				if (next === this.settings.shortcuts) return;
+				this.settings.shortcuts = next;
+				void this.saveSettings();
+			})
+		);
+
 		// Last-modified banner (#7): refresh when the visible note changes,
 		// when reading/editing mode re-renders, and after a save updates mtime.
 		this.registerEvent(
@@ -405,6 +424,18 @@ export default class MobileExplorerPlugin extends Plugin {
 			}
 		}
 		if (content === null) content = await this.app.vault.cachedRead(file);
+
+		// A pause while still typing the heading must not name the note after
+		// half a title: wait until the cursor has left that line.
+		const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (
+			active?.file?.path === path &&
+			active.getMode() === "source" &&
+			firstHeading(content)?.line === active.editor.getCursor().line
+		) {
+			this.scheduleAutoRename(path);
+			return;
+		}
 
 		const dir =
 			file.parent && file.parent.path !== "/" ? file.parent.path + "/" : "";
@@ -697,7 +728,7 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 			}
 		};
 		collect(vault.getRoot());
-		return paths.sort((a, b) => a.localeCompare(b));
+		return paths.sort(compareNames);
 	}
 
 	display() {
@@ -1017,7 +1048,7 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 			.setDesc(
 				"New notes start with an empty heading and a created date in YAML. " +
 					"A note named Untitled, including one made outside this plugin, " +
-					"is renamed from its first heading after you stop typing. Notes " +
+					"is renamed from its first heading once you leave that line. Notes " +
 					"with a name are never renamed. Links update."
 			)
 			.addToggle((toggle) =>
@@ -1072,8 +1103,10 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 			.addDropdown((dropdown) => {
 				this.fillFolderDropdown(dropdown, folders, "None", shortcut.folder);
 				dropdown.onChange(async (value) => {
-					this.updateShortcut(index, value, shortcut.icon);
+					this.updateShortcut(index, value, this.shortcutAt(index).icon);
 					await this.plugin.saveSettings();
+					// Show or hide the icon controls for the new choice.
+					this.display();
 				});
 			});
 
@@ -1091,7 +1124,7 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 				dropdown
 					.setValue(shortcut.icon || "folder-open")
 					.onChange(async (value) => {
-						this.updateShortcut(index, shortcut.folder, value);
+						this.updateShortcut(index, this.shortcutAt(index).folder, value);
 						setIcon(preview, value);
 						await this.plugin.saveSettings();
 					});
@@ -1114,6 +1147,13 @@ class MobileExplorerSettingTab extends PluginSettingTab {
 				if (index === 2) btn.extraSettingsEl.setCssStyles({ visibility: "hidden" });
 			});
 		}
+	}
+
+	/** The shortcut as saved now, not as it was when the row was drawn. */
+	private shortcutAt(index: number): Shortcut {
+		return (
+			this.plugin.settings.shortcuts[index] ?? { folder: "", icon: "folder-open" }
+		);
 	}
 
 	private swapShortcuts(a: number, b: number) {

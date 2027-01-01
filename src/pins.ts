@@ -43,13 +43,34 @@ export function prunePins(pins: string[], deletedPath: string): string[] {
 	return pins.filter((p) => !isPathAtOrUnder(p, deletedPath));
 }
 
+// Numbers compare by value ("Note 2" before "Note 10"), like Obsidian's own
+// file explorer. One collator, because sorting calls this a lot.
+const nameCollator = new Intl.Collator(undefined, { numeric: true });
+
+export function compareNames(a: string, b: string): number {
+	return nameCollator.compare(a, b);
+}
+
+/** Shortcuts follow a renamed or moved folder, like pins and the home folder. */
+export function rebaseShortcuts<T extends { folder: string }>(
+	shortcuts: T[],
+	oldPath: string,
+	newPath: string
+): T[] {
+	const hit = (s: T) => s.folder !== "" && isPathAtOrUnder(s.folder, oldPath);
+	if (!shortcuts.some(hit)) return shortcuts;
+	return shortcuts.map((s) =>
+		hit(s) ? { ...s, folder: rebasePath(s.folder, oldPath, newPath) } : s
+	);
+}
+
 export function sortEntries<T extends Entry>(
 	items: T[],
 	order: SortOrder,
 	pinned: ReadonlySet<string>,
 	pinnedAboveFolders = false
 ): T[] {
-	const byName = (a: T, b: T) => a.name.localeCompare(b.name);
+	const byName = (a: T, b: T) => compareNames(a.name, b.name);
 	const bySize = (a: T, b: T) => (a.size ?? 0) - (b.size ?? 0);
 
 	const compareNotes = (a: T, b: T): number => {
