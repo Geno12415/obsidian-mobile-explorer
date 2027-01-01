@@ -74,6 +74,7 @@ import {
 	dragZoneAction,
 	edgeStripRect,
 	inflateRect,
+	GHOST_EXIT_ZONES,
 	zoneForDrag,
 	type DragZone,
 	type ZoneHit,
@@ -3741,14 +3742,26 @@ export class MobileExplorerView extends ItemView {
 		const fingerZone = this.findMarkedZoneAt(x, y, null);
 		if (fingerZone) return fingerZone;
 		// Same document as the list (the sidebar WebView on Android).
+		let listZone: HTMLElement | null = null;
 		let node: Element | null = this.viewDoc().elementFromPoint(x, y);
 		while (node) {
 			if (node.instanceOf(HTMLElement)) {
 				const opts = this.dropZones.get(node);
-				if (opts && (!opts.canDrop || opts.canDrop())) return node;
+				if (opts && (!opts.canDrop || opts.canDrop())) {
+					// The list itself is a drop zone too, so it must not hide the
+					// exit zones the ghost reaches (1.0.86). Checked below.
+					if (node !== this.wrapperEl) return node;
+					listZone = node;
+					break;
+				}
 			}
 			node = node.parentElement;
 		}
+		// With the finger over the list, the back block and the edge strip
+		// still count when the dragged ghost overlaps them (1.0.86, #16).
+		const exitZone = this.findMarkedZoneAt(x, y, this.touchGhostRect(), GHOST_EXIT_ZONES);
+		if (exitZone) return exitZone;
+		if (listZone) return listZone;
 		return this.findMarkedZoneAt(x, y, this.touchGhostRect());
 	}
 
@@ -3769,7 +3782,12 @@ export class MobileExplorerView extends ItemView {
 	 * finger is in it, or when the dragged ghost overlaps it by any amount.
 	 * `ghost` null means finger only.
 	 */
-	private findMarkedZoneAt(x: number, y: number, ghost: ZoneRect | null): HTMLElement | null {
+	private findMarkedZoneAt(
+		x: number,
+		y: number,
+		ghost: ZoneRect | null,
+		only?: readonly DragZone[]
+	): HTMLElement | null {
 		const hits: ZoneHit[] = [];
 		const byZone = new Map<DragZone, HTMLElement>();
 		const wrapperRect = this.wrapperEl.getBoundingClientRect();
@@ -3778,6 +3796,7 @@ export class MobileExplorerView extends ItemView {
 			.querySelectorAll<HTMLElement>("[data-drag-zone]")
 			.forEach((el) => {
 				const zone = el.getAttribute("data-drag-zone") as DragZone;
+				if (only && !only.includes(zone)) return;
 				const opts = this.dropZones.get(el);
 				if (!opts || (opts.canDrop && !opts.canDrop())) return;
 				const rect =

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	EDGE_STRIP_PX,
+	GHOST_EXIT_ZONES,
 	HIT_SLOP_PX,
 	dragZoneAction,
 	edgeStripRect,
@@ -233,3 +234,19 @@ describe("zone for a drag: finger or ghost (1.0.83, #16)", () => {
 	});
 });
 
+describe("ghost exit zones (1.0.86)", () => {
+	it("are only the back block and the edge strip", () => {
+		expect([...GHOST_EXIT_ZONES]).toEqual(["back", "edge"]);
+	});
+
+	it("a ghost over a header button does not count when only exit zones are kept", () => {
+		const exitHits = hits.filter((h) => GHOST_EXIT_ZONES.includes(h.zone));
+		// Finger in the list, ghost sitting over the trash button.
+		expect(zoneForDrag(200, 300, box(322, 0, 358, 50), exitHits)).toBe("none");
+	});
+
+	it("a ghost over the back block counts with the finger in the list", () => {
+		const exitHits = hits.filter((h) => GHOST_EXIT_ZONES.includes(h.zone));
+		expect(zoneForDrag(200, 300, box(20, 0, 140, 120), exitHits)).toBe("back");
+	});
+});

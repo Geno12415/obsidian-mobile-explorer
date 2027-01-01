@@ -245,11 +245,14 @@ body.is-mobile .mobile-explorer-item {
 	z-index: 2147483647;
 	max-width: 70vw;
 	box-sizing: border-box;
-	padding: 8px 14px;
+	/* 1.0.86 (#16): a little see-through and more compact, so the header
+	   back block and arrow stay readable under a drag that reaches them. */
+	padding: 6px 12px;
 	border-radius: 10px;
 	background: var(--interactive-accent);
 	color: var(--text-on-accent);
 	font-size: var(--font-ui-medium);
+	opacity: 0.85;
 	/* 1.0.83 (#16): the title wraps onto more lines instead of being cut
 	   with an ellipsis. Long words without spaces break where needed. */
 	white-space: normal;

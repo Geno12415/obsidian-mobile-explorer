@@ -35,6 +35,14 @@ export const EDGE_STRIP_PX = 64;
  */
 export const HIT_SLOP_PX = 14;
 
+/**
+ * The zones that count when only the dragged ghost overlaps them, with the
+ * finger over the list (1.0.86, #16): the back block and the left edge strip.
+ * The header buttons (pin, move, trash) stay finger-only there, so a ghost
+ * passing over them never drops or trashes anything by accident.
+ */
+export const GHOST_EXIT_ZONES: readonly DragZone[] = ["back", "edge"];
+
 /** Lower value wins when two zones overlap: buttons before the back block. */
 const PRIORITY: Record<Exclude<DragZone, "none">, number> = {
 	pin: 0,
