@@ -11,20 +11,40 @@ let trashed: string[];
 let failOn: string | null;
 let settings: Record<string, unknown>;
 let view: any;
+// Single items ask through Obsidian's own "Delete file" dialog. The mock keeps
+// it open until a test answers, the way the real dialog waits for a click.
+let prompted: string[];
+let answerPending: ((ok: boolean) => Promise<void>) | null;
 
 const tick = () => vi.advanceTimersByTimeAsync(500);
 
+async function answerPrompt(ok: boolean) {
+	const answer = answerPending!;
+	answerPending = null;
+	await answer(ok);
+	await tick();
+}
+
 async function open() {
+	const fileManager = {
+		trashFile: async (f: any) => {
+			if (f.path === failOn) throw new Error("locked");
+			trashed.push(f.path);
+			vault.remove(f);
+		},
+		renameFile: async () => {},
+		promptForDeletion: (f: any) =>
+			new Promise<boolean>((resolve) => {
+				prompted.push(f.path);
+				answerPending = async (ok: boolean) => {
+					if (ok) await fileManager.trashFile(f);
+					resolve(ok);
+				};
+			}),
+	};
 	const app = {
 		vault,
-		fileManager: {
-			trashFile: async (f: any) => {
-				if (f.path === failOn) throw new Error("locked");
-				trashed.push(f.path);
-				vault.remove(f);
-			},
-			renameFile: async () => {},
-		},
+		fileManager,
 		workspace: { onLayoutReady: (cb: () => void) => cb(), getActiveFile: () => null, on: () => ({}), trigger: () => {} },
 		metadataCache: { on: () => ({}), getFileCache: () => null },
 	};
@@ -81,6 +101,8 @@ beforeEach(async () => {
 	vault = new Vault();
 	for (const p of ["A/secret1.md", "A/secret2.md", "A/Sub/deep.md", "visible.md"]) vault.add(p);
 	trashed = [];
+	prompted = [];
+	answerPending = null;
 	failOn = null;
 	settings = { sortOrder: "alphabetical", showRecents: true, shortcuts: [], counterMode: "current" };
 	await open();
@@ -105,7 +127,7 @@ describe("swipe back", () => {
 		icon("list-checks")!.click();
 		expect(selected()).toEqual(["A", "visible.md"]);
 		trashButton().click();
-		modalButton("Move to trash").click();
+		modalButton("Delete").click();
 		await tick();
 		expect(trashed.sort()).toEqual(["A", "visible.md"]);
 	});
@@ -120,34 +142,48 @@ describe("swipe back", () => {
 });
 
 describe("delete while selecting", () => {
-	it("the trash button asks first, and Cancel keeps everything", async () => {
+	it("a single item asks with Obsidian's dialog, and Cancel keeps everything", async () => {
 		await select("visible.md");
 		trashButton().click();
-		expect(Modal.open_).toHaveLength(1);
-		modalButton("Cancel").click();
-		await tick();
+		expect(prompted).toEqual(["visible.md"]);
+		expect(Modal.open_).toHaveLength(0);
+		await answerPrompt(false);
 		expect(trashed).toEqual([]);
 		expect(selected()).toEqual(["visible.md"]);
 	});
 
-	it("says what the selected folders hold, then trashes and leaves the mode", async () => {
+	it("a single folder uses the same dialog, then trashes and leaves the mode", async () => {
 		await select("A");
 		trashButton().click();
-		expect(Modal.open_[0]!.contentEl.textContent).toContain("1 folder with 3 files");
-		modalButton("Move to trash").click();
-		await tick();
+		expect(prompted).toEqual(["A"]);
+		await answerPrompt(true);
 		expect(trashed).toEqual(["A"]);
 		expect(view.selectionMode).toBe(false);
 		expect(names()).not.toContain("A");
+	});
+
+	it("several items show the count and what the folders hold; Cancel deletes nothing", async () => {
+		await select("A");
+		icon("list-checks")!.click();
+		trashButton().click();
+		expect(prompted).toEqual([]);
+		expect(Modal.open_).toHaveLength(1);
+		const text = Modal.open_[0]!.contentEl.textContent;
+		expect(text).toContain("Includes 1 folder with 3 files inside.");
+		expect(text).toContain("It will be moved to your Obsidian trash");
+		modalButton("Cancel").click();
+		await tick();
+		expect(trashed).toEqual([]);
+		expect(selected()).toEqual(["A", "visible.md"]);
 	});
 
 	it("the selection menu asks too, and closes the selection bar", async () => {
 		await select("visible.md");
 		view.showSelectionMenu(0, 0);
 		Menu.last!.items.find((i: any) => i.title.startsWith("Delete")).click();
+		expect(prompted).toEqual(["visible.md"]);
 		expect(trashed).toEqual([]);
-		modalButton("Move to trash").click();
-		await tick();
+		await answerPrompt(true);
 		expect(trashed).toEqual(["visible.md"]);
 		expect($(".mobile-explorer-selection-done")).toBeNull();
 	});
@@ -158,7 +194,7 @@ describe("delete while selecting", () => {
 		failOn = "A";
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		trashButton().click();
-		modalButton("Move to trash").click();
+		modalButton("Delete").click();
 		await tick();
 		expect(trashed).toEqual(["visible.md"]);
 		expect(notices).toContain("Moved 1 to trash, 1 failed");
@@ -216,7 +252,7 @@ describe("Recents", () => {
 		expect(selected()).toEqual(["A/Sub/deep.md", "visible.md"]);
 		expect(icon("list-checks")).toBeNull(); // still no Select all here
 		trashButton().click();
-		modalButton("Move to trash").click();
+		modalButton("Delete").click();
 		await tick();
 		expect(names().sort()).toEqual(["secret1", "secret2"]);
 	});
