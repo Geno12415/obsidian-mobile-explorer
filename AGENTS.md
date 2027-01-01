@@ -15,11 +15,11 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - When the owner decides something, record it in his own words and with the date. If an earlier agent renumbered a list, record the decision against the item's NAME, not only its number (a renumbering once put wrong decisions in the docs).
 
 ### 0.2 GitHub features to use
-- **Issues** are the task list. Requests that are independent of each other (e.g. a keyboard bug) each get their own separate issue. Requests that are related (e.g. sort by type, manual order and the sort menu redesign) are GitHub sub-issues under one parent issue (e.g. "sort menu"); if sub-issues cannot be added, list the children in a task list in the parent, each with `Part of #<parent>`. Each issue: title = short name, body = the request in plain words. Open it before starting work. Reference the issue in commits with `Refs #12`; the final commit of a series closes it with `Closes #12` (see 0.4).
+- **Issues** are the task list. Requests that are independent of each other (e.g. a keyboard bug) each get their own separate issue. Requests that are related (e.g. sort by type, manual order and the sort menu redesign) are GitHub sub-issues under one parent issue (e.g. "sort menu"); if sub-issues cannot be added, list the children in a task list in the parent, each with `Part of #<parent>`. Each issue: title = short name, body = the request in plain words. Open it before starting work. Reference the issue in commits with `Refs #12`. Nothing closes an issue at a push or a release: issues close only after the member's phone test report (see 0.4e).
 - **Labels:** `feature`, `bug`, `in-progress`, `needs-device-test`, `approved`, `deferred`, `wont-do`, `needs-decision`, `docs`.
 - **Milestones** group a batch that ships together.
 - **Releases** are created by `.github/workflows/release.yml` only (see 0.4). Release notes must list what to test on the phone.
-- After the owner confirms on his phone, remove `needs-device-test` and close the issue. Nothing is "done" until he has tested it on the phone.
+- After the owner reports his phone test, apply 0.4e. Nothing is "done" until he has tested it on the phone.
 
 ### 0.3 Product rules
 - Target is the **Android phone**. Desktop-only features (keyboard shortcuts, Ctrl/Cmd multi-select, hover) don't count; every feature needs a touch equivalent.
@@ -33,15 +33,22 @@ Every agent (Hark, Claude, Cursor, Codex, anyone) that works on this repo MUST r
 - **One issue at a time, one release at the end (owner decision 2027-01-01).** Each independent request gets its own issue, and related requests are sub-issues under one parent (see 0.2). Work the issues one at a time, in order; finish and verify one before starting the next. Commit per issue with `Refs #N` in the message.
 - Any push to `main` whose **last commit** has no `[skip ci]` triggers `release.yml`: it bumps the patch version, builds, tags, and publishes a GitHub Release with `main.js`, `manifest.json`, `styles.css`. **Never bump versions, tag, or create releases by hand.** Ignore the manual `gh release` steps in Part 5.
 - Intermediate commits are pushed with `[skip ci]` in the message, and only after `npm run lint`, `npm test` and `npm run build` pass locally.
-- The **final commit** of the series has no `[skip ci]`. It ends with one `Closes #N` line per issue in the series, so those issues close with the single release. Release notes list what to test on the phone.
+- The **final commit** of the series has no `[skip ci]`, so the single release ships. It ends with one `Refs #N` line per issue in the series. Do not use `Closes`, `Fixes` or `Resolves` in any commit: GitHub would close the issue at release, before the member has tested it. Release notes list what to test on the phone.
 - If the series has code changes, the final commit must not have `[skip ci]`, even when it is docs-only.
 - Docs-only work with no code in the series uses `[skip ci]`.
 - Before every push, run `git pull --rebase origin main` (fetch the latest `main`). If it changed, re-apply your change on top and re-run lint, tests and build. Never overwrite another agent's commit.
 - After a BRAT update the owner must fully close Obsidian (recent apps) and reopen it, or old code keeps running.
 
+### 0.4e Closing issues after the member tests (owner decision 2027-01-01)
+- After a release nothing is closed. Issues and sub-issues stay open until the member tests on his phone.
+- Only when he reports that he tested and comments or criticises specific items: every issue and sub-issue his comment does NOT mention is considered verified. Close each one with a short comment saying he tested it (`(agent: <name>)`).
+- The items his comment touches stay open (reopen them if they were closed) and are worked on next.
+- A parent issue stays open while any of its sub-issues is open.
+- Until he reports a test, close nothing.
+
 ### 0.4b Working in parallel (several agents at once)
 - One ticket per agent at a time. Before starting, check the ticket: if it has the label `in-progress` or a recent "working on this" comment, leave it alone. Otherwise comment "Working on #N (agent: <name>)" and add the label `in-progress`.
-- When done: remove `in-progress`, add `needs-device-test`, comment the release number and what to test. Do not close the ticket by hand; its `Closes #N` in the final commit closes it when the release ships (0.4).
+- When done: remove `in-progress`, add `needs-device-test`, comment the release number and what to test. Do not close the ticket; it closes only under 0.4e.
 - Only work on what the owner asked for. Do not start unrelated tickets.
 - Run lint, tests and build locally before pushing, because every push to `main` that changes code releases automatically.
 
