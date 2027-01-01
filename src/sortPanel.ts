@@ -1,21 +1,29 @@
-// The sort and view popup opened from the header's sort button (#16).
+// The sort and view menu opened from the header's sort button (#16, 1.0.90).
 //
-// Why not the Obsidian Menu: Menu only adds single rows (addItem), so it
-// cannot put the two directions of a sort, or the four column counts, side
-// by side. This popup is a body-level fixed box placed from the button's
-// rectangle, the same approach as the drag ghost (no popover API).
+// Our own menu, not Obsidian's Menu class: it is a body-level fixed box placed
+// from the button's rectangle, the same approach as the drag ghost (no popover
+// API). It is flat and dark like Obsidian's menus, 280px wide, and uses theme
+// variables only. Layout uses logical properties, so it mirrors for RTL.
 //
-// Dismiss: a tap outside the popup and outside the button, Escape, or a window
+// Sections: "Sort by" (four fields, each with its direction), "View" (list or
+// list with image grid, plus the Columns row only in the grid view), and two
+// check rows (pinned notes, auto-reveal).
+//
+// Dismiss: a tap outside the menu and outside the button, Escape, or a window
 // resize closes it. Tapping the button again closes it too. Choosing any item
-// applies it and closes the popup, as the old Menu did.
+// applies it and closes the menu.
 
 import { setIcon } from "obsidian";
 import type { SortOrder } from "./pins";
 import type { ViewMode } from "./viewMode";
 import {
-	SORT_PAIRS,
+	LIST_THUMBS_ICON_ID,
+	SORT_ROWS,
 	activeSortSide,
 	columnChoices,
+	columnsRowVisible,
+	nextSortOrder,
+	type SortRow,
 } from "./sortPanelModel";
 
 export interface SortPanelState {
@@ -34,7 +42,7 @@ export interface SortPanelActions {
 	setAutoReveal(on: boolean): void;
 }
 
-/** Gap between the button and the popup, and the margin to the screen edge (px). */
+/** Gap between the button and the menu, and the margin to the screen edge (px). */
 const GAP_PX = 6;
 const EDGE_PX = 8;
 
@@ -76,70 +84,35 @@ export class SortPanel {
 		this.anchor = anchor;
 		this.doc = doc;
 
-		// Each item closes the popup first, then applies the change.
+		// Each item closes the menu first, then applies the change.
 		const pick = (apply: () => void) => () => {
 			this.close();
 			apply();
 		};
 
-		// One row per criterion: the two directions side by side.
-		for (const pair of SORT_PAIRS) {
-			const row = el.createDiv({ cls: "mobile-explorer-sort-row" });
-			row.createDiv({ cls: "mobile-explorer-sort-label", text: pair.label });
-			const seg = row.createDiv({ cls: "mobile-explorer-sort-seg is-equal" });
-			seg.setAttribute("role", "group");
-			seg.setAttribute("aria-label", pair.label);
-			const side = activeSortSide(state.sortOrder, pair);
-			const choices = [
-				{ key: "first", choice: pair.first },
-				{ key: "second", choice: pair.second },
-			] as const;
-			for (const { key, choice } of choices) {
-				const active = side === key;
-				const btn = seg.createEl("button", {
-					cls: active ? "mobile-explorer-sort-btn is-active" : "mobile-explorer-sort-btn",
-					text: choice.label,
-					attr: { type: "button" },
-				});
-				btn.setAttribute("aria-label", choice.title);
-				btn.setAttribute("aria-pressed", String(active));
-				btn.addEventListener("click", pick(() => actions.setSortOrder(choice.order)));
-			}
+		this.heading(el, "Sort by");
+		for (const row of SORT_ROWS) {
+			this.sortRow(el, row, state.sortOrder, pick(() => actions.setSortOrder(nextSortOrder(state.sortOrder, row.id))));
 		}
 
 		el.createDiv({ cls: "mobile-explorer-sort-sep" });
 
-		// View (#16, #17): one choice for every folder.
-		this.segmentRow<ViewMode>(el, "View", [
-			{ value: "list", label: "List", title: "List" },
-			{ value: "grid", label: "List + image grid", title: "List + image grid" },
-		], state.viewMode, (mode) => pick(() => actions.setViewMode(mode))());
-
-		// Grid columns (#16): 2 to 5 per row, used by the grid only.
-		this.segmentRow<number>(
-			el,
-			"Columns",
-			columnChoices().map((n) => ({
-				value: n,
-				label: String(n),
-				title: `${n} columns`,
-			})),
-			state.columns,
-			(n) => pick(() => actions.setGridColumns(n))()
-		);
+		this.heading(el, "View");
+		this.viewRow(el, state.viewMode, (mode) => pick(() => actions.setViewMode(mode))());
+		if (columnsRowVisible(state.viewMode)) {
+			this.columnsRow(el, state.columns, (n) => pick(() => actions.setGridColumns(n))());
+		}
 
 		el.createDiv({ cls: "mobile-explorer-sort-sep" });
 
-		this.toggleRow(
+		this.checkRow(
 			el,
-			"lucide-pin",
 			"Pinned notes above folders",
 			state.pinnedAboveFolders,
 			pick(() => actions.setPinnedAboveFolders(!state.pinnedAboveFolders))
 		);
-		this.toggleRow(
+		this.checkRow(
 			el,
-			"lucide-gallery-vertical",
 			"Auto-reveal active file",
 			state.autoReveal,
 			pick(() => actions.setAutoReveal(!state.autoReveal))
@@ -151,51 +124,93 @@ export class SortPanel {
 		doc.defaultView?.addEventListener("resize", this.onResize);
 	}
 
-	/** A labelled row with one button per value; the active value is highlighted. */
-	private segmentRow<T extends string | number>(
-		parent: HTMLElement,
-		title: string,
-		choices: { value: T; label: string; title: string }[],
-		active: T,
-		onPick: (value: T) => void
-	) {
-		const row = parent.createDiv({ cls: "mobile-explorer-sort-row" });
-		row.createDiv({ cls: "mobile-explorer-sort-label", text: title });
-		const seg = row.createDiv({ cls: "mobile-explorer-sort-seg is-equal" });
-		seg.setAttribute("role", "group");
-		seg.setAttribute("aria-label", title);
+	/** Small muted section title. */
+	private heading(parent: HTMLElement, text: string) {
+		parent.createDiv({ cls: "mobile-explorer-sort-heading", text });
+	}
+
+	/**
+	 * One sort field. The active field shows a check at the start, and at the
+	 * end an arrow with the meaning of its direction ("A → Z", "Newest first").
+	 * Tapping the active field flips the direction; tapping another selects it
+	 * with its default direction.
+	 */
+	private sortRow(parent: HTMLElement, row: SortRow, current: SortOrder, onPick: () => void) {
+		const side = activeSortSide(current, row);
+		const item = parent.createEl("button", {
+			cls: side === null ? "mobile-explorer-sort-item" : "mobile-explorer-sort-item is-active",
+			attr: { type: "button" },
+		});
+		item.setAttribute("aria-label", side === null ? row.label : (side === "first" ? row.first : row.second).title);
+		item.setAttribute("aria-checked", String(side !== null));
+		item.setAttribute("role", "menuitemradio");
+
+		const check = item.createSpan({ cls: "mobile-explorer-sort-check" });
+		if (side !== null) setIcon(check, "check");
+		item.createSpan({ cls: "mobile-explorer-sort-item-text", text: row.label });
+
+		if (side !== null) {
+			const choice = side === "first" ? row.first : row.second;
+			const meaning = item.createSpan({ cls: "mobile-explorer-sort-meaning" });
+			setIcon(meaning.createSpan({ cls: "mobile-explorer-sort-meaning-icon" }), side === "first" ? "arrow-down" : "arrow-up");
+			meaning.createSpan({ cls: "mobile-explorer-sort-meaning-text", text: choice.text });
+		}
+		item.addEventListener("click", onPick);
+	}
+
+	/** The two view buttons: a plain list, and the list with image thumbnails. */
+	private viewRow(parent: HTMLElement, active: ViewMode, onPick: (mode: ViewMode) => void) {
+		const row = parent.createDiv({ cls: "mobile-explorer-sort-views" });
+		const choices: { value: ViewMode; label: string; icon: string }[] = [
+			{ value: "list", label: "List", icon: "list" },
+			{ value: "grid", label: "List + image grid", icon: LIST_THUMBS_ICON_ID },
+		];
 		for (const choice of choices) {
 			const on = choice.value === active;
-			const btn = seg.createEl("button", {
-				cls: on ? "mobile-explorer-sort-btn is-active" : "mobile-explorer-sort-btn",
-				text: choice.label,
+			const btn = row.createEl("button", {
+				cls: on ? "mobile-explorer-sort-view is-active" : "mobile-explorer-sort-view",
 				attr: { type: "button" },
 			});
-			btn.setAttribute("aria-label", choice.title);
+			btn.setAttribute("aria-label", choice.label);
 			btn.setAttribute("aria-pressed", String(on));
+			setIcon(btn.createSpan({ cls: "mobile-explorer-sort-view-icon" }), choice.icon);
+			btn.createSpan({ cls: "mobile-explorer-sort-view-text", text: choice.label });
 			btn.addEventListener("click", () => onPick(choice.value));
 		}
 	}
 
-	/** A full-width row with an icon, the label and a check when on. */
-	private toggleRow(
-		parent: HTMLElement,
-		icon: string,
-		title: string,
-		on: boolean,
-		onClick: () => void
-	) {
-		const btn = parent.createEl("button", {
-			cls: "mobile-explorer-sort-toggle",
-			attr: { type: "button" },
+	/** Compact segmented row of column counts, shown only in the grid view. */
+	private columnsRow(parent: HTMLElement, active: number, onPick: (n: number) => void) {
+		const row = parent.createDiv({ cls: "mobile-explorer-sort-columns" });
+		row.createDiv({ cls: "mobile-explorer-sort-columns-label", text: "Columns" });
+		const seg = row.createDiv({ cls: "mobile-explorer-sort-seg" });
+		seg.setAttribute("role", "group");
+		seg.setAttribute("aria-label", "Columns");
+		for (const n of columnChoices()) {
+			const on = n === active;
+			const btn = seg.createEl("button", {
+				cls: on ? "mobile-explorer-sort-seg-btn is-active" : "mobile-explorer-sort-seg-btn",
+				text: String(n),
+				attr: { type: "button" },
+			});
+			btn.setAttribute("aria-label", `${n} columns`);
+			btn.setAttribute("aria-pressed", String(on));
+			btn.addEventListener("click", () => onPick(n));
+		}
+	}
+
+	/** A full-width row with a check at the start when on. */
+	private checkRow(parent: HTMLElement, title: string, on: boolean, onClick: () => void) {
+		const item = parent.createEl("button", {
+			cls: "mobile-explorer-sort-item",
+			attr: { type: "button", role: "menuitemcheckbox" },
 		});
-		btn.setAttribute("aria-pressed", String(on));
-		const iconEl = btn.createSpan({ cls: "mobile-explorer-sort-toggle-icon" });
-		setIcon(iconEl, icon);
-		btn.createSpan({ cls: "mobile-explorer-sort-toggle-text", text: title });
-		const check = btn.createSpan({ cls: "mobile-explorer-sort-check" });
+		item.setAttribute("aria-checked", String(on));
+		item.setAttribute("aria-label", title);
+		const check = item.createSpan({ cls: "mobile-explorer-sort-check" });
 		if (on) setIcon(check, "check");
-		btn.addEventListener("click", onClick);
+		item.createSpan({ cls: "mobile-explorer-sort-item-text", text: title });
+		item.addEventListener("click", onClick);
 	}
 
 	/** Right edge lined up with the button, kept on screen, and as tall as the screen allows. */

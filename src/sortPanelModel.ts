@@ -1,52 +1,55 @@
-// Pure rules for the sort and view popup (the sort button in the header).
+// Pure rules for the sort and view menu (the sort button in the header).
 // No Obsidian imports here, so these run under plain vitest.
 //
-// The popup packs the eight sort orders into four rows, one per criterion,
-// with the two directions side by side (#16, 1.0.78). Every order keeps its
-// old full title, which is used as the button's accessible name.
+// The menu lists four sort fields, each with its two directions. The active
+// field shows a check and its direction. Tapping the active field flips the
+// direction; tapping another field picks it with its default direction (the
+// first of its pair). The eight stored sort orders are unchanged (1.0.90).
 
 import type { SortOrder } from "./pins";
+import type { ViewMode } from "./viewMode";
 import { GRID_COLUMNS_MAX, GRID_COLUMNS_MIN } from "./gridLayout";
+
+export type SortField = "name" | "modified" | "created" | "size";
+
+/** Which direction of a field is on: the first of the pair, or the second. */
+export type SortSide = "first" | "second";
 
 export interface SortChoice {
 	order: SortOrder;
-	/** Short button text inside the row. */
-	label: string;
-	/** The full title from before the popup was packed (accessible name). */
+	/** Short English text shown on the active row, e.g. "A → Z" or "Newest first". */
+	text: string;
+	/** Accessible name of the direction, e.g. "Name: A → Z". */
 	title: string;
 }
 
-export interface SortPair {
-	id: string;
-	/** Row label, shown on the left of the two buttons. */
+export interface SortRow {
+	id: SortField;
+	/** Row label, one line in the menu. */
 	label: string;
 	first: SortChoice;
 	second: SortChoice;
 }
 
-export const SORT_PAIRS: readonly SortPair[] = [
+export const SORT_ROWS: readonly SortRow[] = [
 	{
 		id: "name",
-		label: "File name",
-		first: { order: "alphabetical", label: "A to Z", title: "File name (A to Z)" },
-		second: {
-			order: "alphabeticalReverse",
-			label: "Z to A",
-			title: "File name (Z to A)",
-		},
+		label: "Name",
+		first: { order: "alphabetical", text: "A → Z", title: "Name: A → Z" },
+		second: { order: "alphabeticalReverse", text: "Z → A", title: "Name: Z → A" },
 	},
 	{
 		id: "modified",
 		label: "Modified time",
 		first: {
 			order: "byModifiedTime",
-			label: "New to old",
-			title: "Modified time (new to old)",
+			text: "Newest first",
+			title: "Modified time: newest first",
 		},
 		second: {
 			order: "byModifiedTimeReverse",
-			label: "Old to new",
-			title: "Modified time (old to new)",
+			text: "Oldest first",
+			title: "Modified time: oldest first",
 		},
 	},
 	{
@@ -54,55 +57,57 @@ export const SORT_PAIRS: readonly SortPair[] = [
 		label: "Created time",
 		first: {
 			order: "byCreatedTime",
-			label: "New to old",
-			title: "Created time (new to old)",
+			text: "Newest first",
+			title: "Created time: newest first",
 		},
 		second: {
 			order: "byCreatedTimeReverse",
-			label: "Old to new",
-			title: "Created time (old to new)",
+			text: "Oldest first",
+			title: "Created time: oldest first",
 		},
 	},
 	{
 		id: "size",
 		label: "File size",
-		first: {
-			order: "bySize",
-			label: "Largest first",
-			title: "File size (largest first)",
-		},
+		first: { order: "bySize", text: "Largest first", title: "File size: largest first" },
 		second: {
 			order: "bySizeReverse",
-			label: "Smallest first",
-			title: "File size (smallest first)",
+			text: "Smallest first",
+			title: "File size: smallest first",
 		},
 	},
 ];
 
-export type PairSide = "first" | "second";
-
-/** Which side of which row a sort order sits on. */
-export function sortPairSide(
-	order: SortOrder
-): { pair: SortPair; side: PairSide } | null {
-	for (const pair of SORT_PAIRS) {
-		if (pair.first.order === order) return { pair, side: "first" };
-		if (pair.second.order === order) return { pair, side: "second" };
+/** Which field and direction a sort order is. */
+export function sortRowSide(order: SortOrder): { row: SortRow; side: SortSide } | null {
+	for (const row of SORT_ROWS) {
+		if (row.first.order === order) return { row, side: "first" };
+		if (row.second.order === order) return { row, side: "second" };
 	}
 	return null;
 }
 
-/** The active side of a row for the current sort order, or null if the order is not in this row. */
-export function activeSortSide(current: SortOrder, pair: SortPair): PairSide | null {
-	if (pair.first.order === current) return "first";
-	if (pair.second.order === current) return "second";
+/** The active direction of a field for the current sort order, or null if the order is not in this field. */
+export function activeSortSide(current: SortOrder, row: SortRow): SortSide | null {
+	if (row.first.order === current) return "first";
+	if (row.second.order === current) return "second";
 	return null;
 }
 
-/** Every sort order the popup offers, in row order (first, then second). */
+/**
+ * The sort order to store after a tap on a field. On the active field the
+ * direction flips; on any other field the default (first) direction is used.
+ */
+export function nextSortOrder(current: SortOrder, field: SortField): SortOrder {
+	const row = SORT_ROWS.find((r) => r.id === field);
+	if (!row) return current;
+	return activeSortSide(current, row) === "first" ? row.second.order : row.first.order;
+}
+
+/** Every sort order the menu can store, in row order (first, then second). */
 export function allSortOrders(): SortOrder[] {
 	const out: SortOrder[] = [];
-	for (const pair of SORT_PAIRS) out.push(pair.first.order, pair.second.order);
+	for (const row of SORT_ROWS) out.push(row.first.order, row.second.order);
 	return out;
 }
 
@@ -112,3 +117,19 @@ export function columnChoices(): number[] {
 	for (let n = GRID_COLUMNS_MIN; n <= GRID_COLUMNS_MAX; n++) out.push(n);
 	return out;
 }
+
+/** The Columns row is shown only while "List + image grid" is the view (1.0.90). */
+export function columnsRowVisible(mode: ViewMode): boolean {
+	return mode === "grid";
+}
+
+/** Id of the icon for the "List + image grid" view: list rows with small square thumbnails. */
+export const LIST_THUMBS_ICON_ID = "mobile-explorer-list-thumbs";
+
+/** SVG for that icon, on the 100x100 viewBox addIcon expects. */
+export const LIST_THUMBS_ICON_SVG =
+	'<g fill="currentColor">' +
+	'<rect x="8" y="14" width="24" height="22" rx="3"/><rect x="42" y="21" width="50" height="8" rx="4"/>' +
+	'<rect x="8" y="39" width="24" height="22" rx="3"/><rect x="42" y="46" width="50" height="8" rx="4"/>' +
+	'<rect x="8" y="64" width="24" height="22" rx="3"/><rect x="42" y="71" width="50" height="8" rx="4"/>' +
+	"</g>";

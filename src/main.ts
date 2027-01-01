@@ -33,6 +33,7 @@ import {
 import type { CounterMode } from "./counters";
 import { printNote } from "./print";
 import { CUSTOM_ICON_SVG } from "./fileType";
+import { LIST_THUMBS_ICON_ID, LIST_THUMBS_ICON_SVG } from "./sortPanelModel";
 import { autoRenameTarget, firstHeading, isDefaultNoteName } from "./autoRename";
 import { migrateSettings } from "./settingsMigration";
 import {
@@ -205,6 +206,7 @@ export default class MobileExplorerPlugin extends Plugin {
 		for (const [iconId, svg] of Object.entries(CUSTOM_ICON_SVG)) {
 			addIcon(iconId, svg);
 		}
+		addIcon(LIST_THUMBS_ICON_ID, LIST_THUMBS_ICON_SVG);
 		this.addSettingTab(new MobileExplorerSettingTab(this));
 
 		this.registerView(VIEW_TYPE, (leaf) => new MobileExplorerView(leaf, this));

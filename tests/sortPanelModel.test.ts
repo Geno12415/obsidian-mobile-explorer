@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-	SORT_PAIRS,
+	LIST_THUMBS_ICON_ID,
+	LIST_THUMBS_ICON_SVG,
+	SORT_ROWS,
 	activeSortSide,
 	allSortOrders,
 	columnChoices,
-	sortPairSide,
+	columnsRowVisible,
+	nextSortOrder,
+	sortRowSide,
 } from "../src/sortPanelModel";
 import { DEFAULT_GRID_COLUMNS, GRID_COLUMNS_MAX, GRID_COLUMNS_MIN } from "../src/gridLayout";
 import type { SortOrder } from "../src/pins";
@@ -20,21 +24,26 @@ const EIGHT_ORDERS: SortOrder[] = [
 	"bySizeReverse",
 ];
 
-// The eight full titles the Menu used before the popup packed them (1.0.77).
-const OLD_TITLES: Record<string, string> = {
-	alphabetical: "File name (A to Z)",
-	alphabeticalReverse: "File name (Z to A)",
-	byModifiedTime: "Modified time (new to old)",
-	byModifiedTimeReverse: "Modified time (old to new)",
-	byCreatedTime: "Created time (new to old)",
-	byCreatedTimeReverse: "Created time (old to new)",
-	bySize: "File size (largest first)",
-	bySizeReverse: "File size (smallest first)",
+// The stored sort values must not change (1.0.90): the same eight orders.
+const TITLES: Record<string, string> = {
+	alphabetical: "Name: A → Z",
+	alphabeticalReverse: "Name: Z → A",
+	byModifiedTime: "Modified time: newest first",
+	byModifiedTimeReverse: "Modified time: oldest first",
+	byCreatedTime: "Created time: newest first",
+	byCreatedTimeReverse: "Created time: oldest first",
+	bySize: "File size: largest first",
+	bySizeReverse: "File size: smallest first",
 };
 
-describe("sort popup rows", () => {
-	it("has four rows, one per criterion", () => {
-		expect(SORT_PAIRS).toHaveLength(4);
+describe("sort menu fields", () => {
+	it("has four fields, one per criterion", () => {
+		expect(SORT_ROWS.map((r) => r.label)).toEqual([
+			"Name",
+			"Modified time",
+			"Created time",
+			"File size",
+		]);
 	});
 
 	it("offers each of the eight sort orders exactly once", () => {
@@ -43,43 +52,85 @@ describe("sort popup rows", () => {
 		expect([...offered].sort()).toEqual([...EIGHT_ORDERS].sort());
 	});
 
-	it("keeps the old full title for every order", () => {
+	it("gives every order its accessible name", () => {
 		const titles: Record<string, string> = {};
-		for (const pair of SORT_PAIRS) {
-			titles[pair.first.order] = pair.first.title;
-			titles[pair.second.order] = pair.second.title;
+		for (const row of SORT_ROWS) {
+			titles[row.first.order] = row.first.title;
+			titles[row.second.order] = row.second.title;
 		}
-		expect(titles).toEqual(OLD_TITLES);
+		expect(titles).toEqual(TITLES);
 	});
 
-	it("puts the two directions of one criterion in the same row", () => {
+	it("shows the meaning of each direction in English", () => {
+		const texts: Record<string, string> = {};
+		for (const row of SORT_ROWS) {
+			texts[row.first.order] = row.first.text;
+			texts[row.second.order] = row.second.text;
+		}
+		expect(texts).toEqual({
+			alphabetical: "A → Z",
+			alphabeticalReverse: "Z → A",
+			byModifiedTime: "Newest first",
+			byModifiedTimeReverse: "Oldest first",
+			byCreatedTime: "Newest first",
+			byCreatedTimeReverse: "Oldest first",
+			bySize: "Largest first",
+			bySizeReverse: "Smallest first",
+		});
+	});
+
+	it("puts the two directions of one field in the same field", () => {
 		for (const order of EIGHT_ORDERS) {
-			const found = sortPairSide(order);
-			expect(found).not.toBeNull();
+			expect(sortRowSide(order)).not.toBeNull();
 		}
-		expect(sortPairSide("alphabetical")?.pair.id).toBe("name");
-		expect(sortPairSide("alphabeticalReverse")?.pair.id).toBe("name");
-		expect(sortPairSide("bySizeReverse")?.pair.id).toBe("size");
+		expect(sortRowSide("alphabetical")?.row.id).toBe("name");
+		expect(sortRowSide("alphabeticalReverse")?.row.id).toBe("name");
+		expect(sortRowSide("bySizeReverse")?.row.id).toBe("size");
 	});
 
-	it("marks the active side of the matching row only", () => {
+	it("marks the active direction of the matching field only", () => {
 		for (const order of EIGHT_ORDERS) {
 			let activeCount = 0;
-			for (const pair of SORT_PAIRS) {
-				const side = activeSortSide(order, pair);
+			for (const row of SORT_ROWS) {
+				const side = activeSortSide(order, row);
 				if (side !== null) {
 					activeCount++;
-					expect(pair.id).toBe(sortPairSide(order)?.pair.id);
-					expect(side).toBe(sortPairSide(order)?.side);
+					expect(row.id).toBe(sortRowSide(order)?.row.id);
+					expect(side).toBe(sortRowSide(order)?.side);
 				}
 			}
 			expect(activeCount).toBe(1);
 		}
 	});
 
-	it("gives no active side for a row that does not hold the order", () => {
-		const nameRow = SORT_PAIRS[0];
-		expect(activeSortSide("bySize", nameRow)).toBeNull();
+	it("gives no active side for a field that does not hold the order", () => {
+		expect(activeSortSide("bySize", SORT_ROWS[0])).toBeNull();
+	});
+
+	it("flips the direction when the active field is tapped again", () => {
+		expect(nextSortOrder("alphabetical", "name")).toBe("alphabeticalReverse");
+		expect(nextSortOrder("alphabeticalReverse", "name")).toBe("alphabetical");
+		expect(nextSortOrder("byModifiedTime", "modified")).toBe("byModifiedTimeReverse");
+		expect(nextSortOrder("bySizeReverse", "size")).toBe("bySize");
+	});
+
+	it("selects another field with its default (first) direction", () => {
+		expect(nextSortOrder("alphabeticalReverse", "modified")).toBe("byModifiedTime");
+		expect(nextSortOrder("byModifiedTimeReverse", "created")).toBe("byCreatedTime");
+		expect(nextSortOrder("byCreatedTimeReverse", "size")).toBe("bySize");
+		expect(nextSortOrder("bySize", "name")).toBe("alphabetical");
+	});
+});
+
+describe("view rules", () => {
+	it("shows the Columns row only in the grid view", () => {
+		expect(columnsRowVisible("grid")).toBe(true);
+		expect(columnsRowVisible("list")).toBe(false);
+	});
+
+	it("has an icon for the list with image grid view", () => {
+		expect(LIST_THUMBS_ICON_ID).toMatch(/^[a-z-]+$/);
+		expect(LIST_THUMBS_ICON_SVG).toContain("<rect");
 	});
 });
 
