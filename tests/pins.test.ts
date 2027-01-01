@@ -21,8 +21,28 @@ describe("sorting a folder with pinned notes", () => {
 	])("applies %s inside pinned and inside unpinned", (order, expected) => {
 		expect(names(sortEntries(items, order, pinned))).toEqual(expected);
 	});
-	it("ignores a pin on a folder path", () => {
-		expect(names(sortEntries(items, "alphabetical", new Set(["Z"])))).toEqual(["A", "Z", "a.md", "b.md", "c.md"]);
+	it("puts a pinned folder first among the folders (1.0.87)", () => {
+		expect(names(sortEntries(items, "alphabetical", new Set(["Z"])))).toEqual(["Z", "A", "a.md", "b.md", "c.md"]);
+	});
+});
+
+describe("pinned folders at the top of the folder list (1.0.87)", () => {
+	const items = [folder("Alpha"), folder("Beta"), folder("Gamma"), file("note.md", 1, 1)];
+	it("keeps pinned folders above the other folders, each group A to Z", () => {
+		expect(names(sortEntries(items, "alphabetical", new Set(["Gamma", "Beta"])))).toEqual(["Beta", "Gamma", "Alpha", "note.md"]);
+	});
+	it("still puts the folders above the notes when pinned notes are above folders", () => {
+		const mixed = [folder("Alpha"), folder("Beta"), file("p.md", 1, 1), file("q.md", 1, 1)];
+		expect(names(sortEntries(mixed, "alphabetical", new Set(["Beta", "p.md"]), true))).toEqual(["p.md", "Beta", "Alpha", "q.md"]);
+	});
+	it("follows the reverse order inside the pinned and unpinned folders", () => {
+		expect(names(sortEntries(items, "alphabeticalReverse", new Set(["Alpha", "Beta"])))).toEqual(["Beta", "Alpha", "Gamma", "note.md"]);
+	});
+	it("does not change the order when nothing is pinned", () => {
+		expect(names(sortEntries(items, "alphabetical", new Set()))).toEqual(["Alpha", "Beta", "Gamma", "note.md"]);
+	});
+	it("keeps the old file pins working in the same set (backward compatible)", () => {
+		expect(names(sortEntries(items, "alphabetical", new Set(["note.md", "Gamma"])))).toEqual(["Gamma", "Alpha", "Beta", "note.md"]);
 	});
 });
 

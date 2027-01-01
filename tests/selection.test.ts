@@ -18,10 +18,28 @@ describe("selection pin plan (#6)", () => {
 			paths: [],
 		});
 	});
-	it("is none when only folders are selected", () => {
+	it("pins folders too when only folders are selected (1.0.87)", () => {
 		expect(selectionPinPlan([folder("A"), folder("B")], new Set())).toEqual({
-			action: "none",
-			paths: [],
+			action: "pin",
+			paths: ["A", "B"],
+		});
+	});
+	it("unpins folders when every selected folder is pinned (1.0.87)", () => {
+		expect(selectionPinPlan([folder("A"), folder("B")], new Set(["A", "B"]))).toEqual({
+			action: "unpin",
+			paths: ["A", "B"],
+		});
+	});
+	it("mixed selection pins only the unpinned folders and notes (1.0.87)", () => {
+		expect(selectionPinPlan([folder("A"), file("a.md"), folder("B")], new Set(["A"]))).toEqual({
+			action: "pin",
+			paths: ["a.md", "B"],
+		});
+	});
+	it("mixed selection unpins all when every folder and note is pinned (1.0.87)", () => {
+		expect(selectionPinPlan([folder("A"), file("a.md")], new Set(["A", "a.md"]))).toEqual({
+			action: "unpin",
+			paths: ["A", "a.md"],
 		});
 	});
 	it("pins every file when none is pinned", () => {
@@ -41,14 +59,6 @@ describe("selection pin plan (#6)", () => {
 		expect(
 			selectionPinPlan([file("a.md"), file("b.md")], new Set(["a.md", "b.md"]))
 		).toEqual({ action: "unpin", paths: ["a.md", "b.md"] });
-	});
-	it("ignores folders when deciding pin vs unpin", () => {
-		expect(
-			selectionPinPlan([folder("A"), file("a.md")], new Set(["a.md"]))
-		).toEqual({ action: "unpin", paths: ["a.md"] });
-		expect(
-			selectionPinPlan([folder("A"), file("a.md")], new Set())
-		).toEqual({ action: "pin", paths: ["a.md"] });
 	});
 });
 
@@ -80,10 +90,10 @@ describe("header variant (#16, 1.0.84)", () => {
 });
 
 describe("drag drop buttons (#16, 1.0.84)", () => {
-	it("are pin, move and trash when the dragged set has files to pin", () => {
+	it("are pin, move and trash when the dragged set has notes or folders to pin", () => {
 		expect(dragActionZones(true)).toEqual(["move", "pin", "trash"]);
 	});
-	it("have no pin button when only folders are dragged", () => {
+	it("have no pin button when nothing in the drag can be pinned", () => {
 		expect(dragActionZones(false)).toEqual(["move", "trash"]);
 	});
 });

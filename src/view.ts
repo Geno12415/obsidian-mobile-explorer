@@ -74,7 +74,6 @@ import {
 	dragZoneAction,
 	edgeStripRect,
 	inflateRect,
-	GHOST_EXIT_ZONES,
 	zoneForDrag,
 	type DragZone,
 	type ZoneHit,
@@ -1905,8 +1904,8 @@ export class MobileExplorerView extends ItemView {
 			this.promptMove(this.getSelectedItems());
 		});
 		this.markDragZone(moveBtn, "move");
-		// Pin / Unpin the selected files (#6). Folders are not pinnable; the
-		// plan flips to Unpin when every selected file is already pinned
+		// Pin / Unpin the selected notes and folders (#6, 1.0.87 adds folders).
+		// The plan flips to Unpin when every selected item is already pinned
 		// (FTA allFilesPinned/togglePinFiles). Exits selection afterwards,
 		// like Move and Delete.
 		const plan = selectionPinPlan(
@@ -1941,8 +1940,8 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	/**
-	 * The right-hand drop buttons of a plain drag (#16, 1.0.84): pin (only when
-	 * files are dragged), move and trash. Built once when the drag starts, and
+	 * The right-hand drop buttons of a plain drag (#16, 1.0.84): pin (when the
+	 * dragged notes or folders can be pinned, 1.0.87), move and trash. Built once when the drag starts, and
 	 * not rebuilt during the drag, so the buttons stay put under the finger.
 	 */
 	private renderDragDropButtons(actions: HTMLElement) {
@@ -1969,7 +1968,7 @@ export class MobileExplorerView extends ItemView {
 		}
 	}
 
-	/** Pin or unpin the files among `items`, then leave selection mode. */
+	/** Pin or unpin the notes and folders among `items`, then leave selection mode. */
 	private async pinItems(items: TAbstractFile[]) {
 		const plan = selectionPinPlan(
 			items.map((f) => ({ path: f.path, isFile: f instanceof TFile })),
@@ -1977,7 +1976,7 @@ export class MobileExplorerView extends ItemView {
 		);
 		if (plan.action === "none") return;
 		await this.plugin.setPinnedMany(plan.paths, plan.action === "pin");
-		const noun = plan.paths.length === 1 ? "note" : "notes";
+		const noun = plan.paths.length === 1 ? "item" : "items";
 		new Notice(
 			plan.action === "pin"
 				? `Pinned ${plan.paths.length} ${noun}`
@@ -2181,7 +2180,7 @@ export class MobileExplorerView extends ItemView {
 			cls: "mobile-explorer-item-meta",
 			text: metaParts.join("  ·  "),
 		});
-		this.renderPinMarker(item, file);
+		this.renderPinMarker(item, file.path);
 
 		item.addEventListener("click", () => this.openFile(file));
 		this.addContextMenu(item, file);
@@ -2403,7 +2402,7 @@ export class MobileExplorerView extends ItemView {
 		}
 		item.createDiv({ cls: "mobile-explorer-grid-name", text: file.basename });
 		setIcon(item.createDiv("mobile-explorer-grid-check"), "check");
-		this.renderPinMarker(item, file);
+		this.renderPinMarker(item, file.path);
 		if (this.selectedPaths.has(file.path)) item.addClass("is-selected");
 		if (this.isDesktop) {
 			setTooltip(item, file.name, { placement: "top" });
@@ -2546,6 +2545,7 @@ export class MobileExplorerView extends ItemView {
 			count.textContent = label;
 		}
 
+		this.renderPinMarker(item, folder.path);
 		const chevron = item.createDiv("mobile-explorer-item-chevron");
 		setIcon(chevron, "chevron-right");
 
@@ -2577,8 +2577,9 @@ export class MobileExplorerView extends ItemView {
 		return item;
 	}
 
-	private renderPinMarker(item: HTMLElement, file: TFile) {
-		if (!this.plugin.isPinned(file.path)) return;
+	/** The pin icon on a pinned note or folder row (folders since 1.0.87). */
+	private renderPinMarker(item: HTMLElement, path: string) {
+		if (!this.plugin.isPinned(path)) return;
 		setIcon(item.createDiv("mobile-explorer-item-pin"), "pin");
 	}
 
@@ -2629,7 +2630,7 @@ export class MobileExplorerView extends ItemView {
 
 		const content = item.createDiv("mobile-explorer-item-content");
 		this.renderFileTitle(content, file);
-		this.renderPinMarker(item, file);
+		this.renderPinMarker(item, file.path);
 
 		const metaParts: string[] = [];
 		metaParts.push(this.formatDate(file.stat.mtime));
@@ -3080,6 +3081,16 @@ export class MobileExplorerView extends ItemView {
 			);
 		}
 		if (folder.isRoot()) return;
+		// Pin / Unpin a folder (1.0.87): pinned folders go to the top of the
+		// folder list, like pinned notes.
+		const pinned = this.plugin.isPinned(folder.path);
+		menu.addItem((item) =>
+			item
+				.setTitle(pinned ? "Unpin" : "Pin to top")
+				.setIcon(pinned ? "lucide-pin-off" : "lucide-pin")
+				.setSection("action")
+				.onClick(() => void this.plugin.setPinned(folder.path, !pinned))
+		);
 		if (!has("Duplicate")) {
 			menu.addItem((item) =>
 				item
@@ -3731,10 +3742,14 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	/**
-	 * The innermost drop zone under a drag (#16). Order: a zone under the
-	 * finger, then a folder or other drop target under the finger, then a zone
-	 * only the dragged ghost overlaps. So a note carried over the edge strip
-	 * still goes up, but a folder the finger is on keeps the drop.
+	 * The drop zone under a drag (#16, rules 1.0.87). Order:
+	 * 1. a zone under the finger (back block, header buttons, edge strip);
+	 * 2. a folder or other drop target under the finger (not the list itself),
+	 *    so a folder the finger is on keeps the drop (1.0.83);
+	 * 3. the zone the dragged ghost claims most (largest overlap, with the
+	 *    minimum overlap and the trash centre rule in dragZones.ts);
+	 * 4. the list itself, when it is under the finger.
+	 * The highlight and the drop both use the element returned here.
 	 */
 	private findDropZoneAt(x: number, y: number): HTMLElement | null {
 		// Zones marked with data-drag-zone are hit by rectangle, with a little
@@ -3749,7 +3764,7 @@ export class MobileExplorerView extends ItemView {
 				const opts = this.dropZones.get(node);
 				if (opts && (!opts.canDrop || opts.canDrop())) {
 					// The list itself is a drop zone too, so it must not hide the
-					// exit zones the ghost reaches (1.0.86). Checked below.
+					// zones the ghost claims. Checked below.
 					if (node !== this.wrapperEl) return node;
 					listZone = node;
 					break;
@@ -3757,12 +3772,9 @@ export class MobileExplorerView extends ItemView {
 			}
 			node = node.parentElement;
 		}
-		// With the finger over the list, the back block and the edge strip
-		// still count when the dragged ghost overlaps them (1.0.86, #16).
-		const exitZone = this.findMarkedZoneAt(x, y, this.touchGhostRect(), GHOST_EXIT_ZONES);
-		if (exitZone) return exitZone;
-		if (listZone) return listZone;
-		return this.findMarkedZoneAt(x, y, this.touchGhostRect());
+		const ghostZone = this.findMarkedZoneAt(x, y, this.touchGhostRect());
+		if (ghostZone) return ghostZone;
+		return listZone;
 	}
 
 	/**
@@ -3778,15 +3790,14 @@ export class MobileExplorerView extends ItemView {
 	}
 
 	/**
-	 * The marked zone a drag is over (1.0.83, #16): a zone counts when the
-	 * finger is in it, or when the dragged ghost overlaps it by any amount.
-	 * `ghost` null means finger only.
+	 * The marked zone a drag is over (1.0.83, #16; 1.0.87 ghost rule): the
+	 * finger inside a zone wins, else the zone the ghost claims most. `ghost`
+	 * null means finger only.
 	 */
 	private findMarkedZoneAt(
 		x: number,
 		y: number,
-		ghost: ZoneRect | null,
-		only?: readonly DragZone[]
+		ghost: ZoneRect | null
 	): HTMLElement | null {
 		const hits: ZoneHit[] = [];
 		const byZone = new Map<DragZone, HTMLElement>();
@@ -3796,7 +3807,6 @@ export class MobileExplorerView extends ItemView {
 			.querySelectorAll<HTMLElement>("[data-drag-zone]")
 			.forEach((el) => {
 				const zone = el.getAttribute("data-drag-zone") as DragZone;
-				if (only && !only.includes(zone)) return;
 				const opts = this.dropZones.get(el);
 				if (!opts || (opts.canDrop && !opts.canDrop())) return;
 				const rect =
@@ -3806,7 +3816,7 @@ export class MobileExplorerView extends ItemView {
 				hits.push({ zone, rect });
 				byZone.set(zone, el);
 			});
-		const zone = zoneForDrag(x, y, ghost, hits);
+		const zone = zoneForDrag(x, y, ghost, hits, rtl);
 		return zone === "none" ? null : byZone.get(zone) ?? null;
 	}
 

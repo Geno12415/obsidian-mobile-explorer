@@ -88,7 +88,14 @@ export function sortEntries<T extends Entry>(
 		const ga = group(a);
 		const gb = group(b);
 		if (ga !== gb) return ga - gb;
-		if (a.isFolder) return compareFolders(a, b);
+		if (a.isFolder) {
+			// Pinned folders go to the top of the folder list (1.0.87), then the
+			// folders follow the normal folder order.
+			const af = pinned.has(a.path);
+			const bf = pinned.has(b.path);
+			if (af !== bf) return af ? -1 : 1;
+			return compareFolders(a, b);
+		}
 		if (!pinnedAboveFolders) {
 			const ap = pinned.has(a.path);
 			const bp = pinned.has(b.path);

@@ -61,7 +61,8 @@ interface MobileExplorerSettings {
 	hideAttachments: boolean;
 	// How folder/header counts are shown (#4). Default keeps existing UI.
 	counterMode: CounterMode;
-	// Notes pinned to the top of their own folder (#2). Paths, synced in
+	// Notes and folders pinned to the top of their own folder (#2; folders since
+	// 1.0.87, in the same list, so older data still works). Paths, synced in
 	// data.json so every device sees the same pins (owner decision).
 	pinned: string[];
 	// When true, pinned notes sort above folders (#14). Global, off by default.
@@ -510,14 +511,14 @@ export default class MobileExplorerPlugin extends Plugin {
 		return new Set(this.settings.pinned);
 	}
 
-	/** Pin or unpin a note. A pinned note sorts first among the notes of its own folder. */
+	/** Pin or unpin a note or folder. A pinned item sorts first among its own folder's items. */
 	async setPinned(path: string, pin: boolean) {
 		if (this.isPinned(path) === pin) return;
 		const rest = this.settings.pinned.filter((p) => p !== path);
 		await this.persistPins(pin ? [...rest, path] : rest);
 	}
 
-	/** Pin or unpin many files in one save and one redraw (selection bar, #6). */
+	/** Pin or unpin many notes and folders in one save and one redraw (selection bar, #6). */
 	async setPinnedMany(paths: string[], pin: boolean) {
 		const next = new Set(this.settings.pinned);
 		let changed = false;

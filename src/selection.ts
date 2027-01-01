@@ -18,18 +18,19 @@ export interface PinPlan {
 }
 
 /**
- * What the Pin button does for the current selection: folders are never
- * pinned; when every selected file is already pinned the button unpins
- * them all, otherwise it pins the ones not pinned yet.
+ * What the Pin button does for the current selection (1.0.87: folders can be
+ * pinned too). Every selected note and folder is a candidate. When all of
+ * them are already pinned the button unpins them all, otherwise it pins the
+ * ones not pinned yet. An empty selection does nothing.
  */
 export function selectionPinPlan(
 	entries: SelectionEntry[],
 	pinned: ReadonlySet<string>
 ): PinPlan {
-	const files = entries.filter((e) => e.isFile).map((e) => e.path);
-	if (files.length === 0) return { action: "none", paths: [] };
-	const unpinned = files.filter((p) => !pinned.has(p));
-	if (unpinned.length === 0) return { action: "unpin", paths: files };
+	const paths = entries.map((e) => e.path);
+	if (paths.length === 0) return { action: "none", paths: [] };
+	const unpinned = paths.filter((p) => !pinned.has(p));
+	if (unpinned.length === 0) return { action: "unpin", paths };
 	return { action: "pin", paths: unpinned };
 }
 
