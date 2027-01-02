@@ -43,6 +43,13 @@ describe("new note caret and title capital (new-note request)", () => {
 		const content = newNoteContent(new Date(2026, 11, 30, 9, 5, 7), true);
 		expect(newNoteTitleCursor(content)).toEqual({ line: 3, ch: 2 });
 	});
+	it("finds the empty title after the closing fence, not at a fixed line", () => {
+		const content = "---\ncreated: 2027-01-02 09:00:00\ntags: a\n---\n# \n";
+		expect(newNoteTitleCursor(content)).toEqual({ line: 4, ch: 2 });
+	});
+	it("has no caret position when the frontmatter is not closed", () => {
+		expect(newNoteTitleCursor("---\ncreated: x\n# \n")).toBeNull();
+	});
 	it("has no caret position when the note is empty (setting off)", () => {
 		expect(newNoteTitleCursor(newNoteContent(new Date(), false))).toBeNull();
 	});

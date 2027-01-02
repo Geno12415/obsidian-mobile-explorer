@@ -1106,6 +1106,7 @@ describe("New note caret and title capital (new-note request)", () => {
 							lines[from.line] = l.slice(0, from.ch) + text + l.slice(to.ch);
 							leaf.text = lines.join("\n");
 						},
+						lineCount: () => leaf.text.split("\n").length,
 						cm: { composing: false },
 					},
 				});
@@ -1125,6 +1126,30 @@ describe("New note caret and title capital (new-note request)", () => {
 		leaf.text = lines.join("\n");
 		editorChange!(leaf.view.editor, leaf.view);
 	};
+
+	// Pastes text at the caret the way the editor does: the text goes in where
+	// the caret is, line breaks included, then the change is reported.
+	const pasteAtCaret = (text: string) => {
+		const c = leaf.cursor;
+		const lines = leaf.text.split("\n");
+		const old = lines[c.line];
+		const tail = old.slice(c.ch);
+		const pieces = (old.slice(0, c.ch) + text + tail).split("\n");
+		lines.splice(c.line, 1, ...pieces);
+		leaf.text = lines.join("\n");
+		leaf.cursor = {
+			line: c.line + pieces.length - 1,
+			ch: pieces[pieces.length - 1].length - tail.length,
+		};
+		editorChange!(leaf.view.editor, leaf.view);
+	};
+
+	// The first block is intact: "---", the created line, and "---" alone on
+	// its own line. A broken closing fence is what turns the note red.
+	const frontmatterIntact = (lines: string[]) =>
+		lines[0] === "---" &&
+		/^created: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(lines[1]) &&
+		lines[2] === "---";
 
 	it("puts the caret right after the # of the empty title", async () => {
 		icon("square-pen")!.click();
@@ -1163,6 +1188,45 @@ describe("New note caret and title capital (new-note request)", () => {
 		typeTitle("م");
 		typeTitle("a");
 		expect(leaf.text.split("\n")[3]).toBe("# مa");
+	});
+
+	it("keeps the frontmatter and the pasted text when multi-line Arabic with --- and # lines is pasted next to the #", async () => {
+		icon("square-pen")!.click();
+		await tick();
+		const pasted = ["## القالب", "", "1. مرحبا بالعالم", "---", "# عنوان تاني", "- [ ] بند"];
+		pasteAtCaret(pasted.join("\n"));
+		const lines = leaf.text.split("\n");
+		expect(frontmatterIntact(lines)).toBe(true);
+		expect(lines[3]).toBe("# ## القالب");
+		expect(lines.slice(4, 4 + pasted.length - 1)).toEqual(pasted.slice(1));
+	});
+
+	it("does not capitalise a pasted Latin title or change any pasted line", async () => {
+		icon("square-pen")!.click();
+		await tick();
+		const pasted = ["english title", "---", "# heading", "body"];
+		pasteAtCaret(pasted.join("\n"));
+		const lines = leaf.text.split("\n");
+		expect(frontmatterIntact(lines)).toBe(true);
+		expect(lines.slice(3, 3 + pasted.length)).toEqual(["# english title", "---", "# heading", "body"]);
+	});
+
+	it("keeps a single-line Arabic paste after the # as typed", async () => {
+		icon("square-pen")!.click();
+		await tick();
+		pasteAtCaret("مرحبا");
+		const lines = leaf.text.split("\n");
+		expect(frontmatterIntact(lines)).toBe(true);
+		expect(lines[3]).toBe("# مرحبا");
+	});
+
+	it("keeps the title and the --- lines of a paste that ends with a lone fence", async () => {
+		icon("square-pen")!.click();
+		await tick();
+		pasteAtCaret("x\n---\n---");
+		const lines = leaf.text.split("\n");
+		expect(frontmatterIntact(lines)).toBe(true);
+		expect(lines[3]).toBe("# x");
 	});
 });
 

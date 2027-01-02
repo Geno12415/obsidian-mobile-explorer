@@ -39,7 +39,13 @@ export function modifiedLabel(mtime: number): string {
  * setting is off, so the note is empty and the caret stays at the top).
  */
 export function newNoteTitleCursor(content: string): { line: number; ch: number } | null {
-	const line = content.split("\n").indexOf("# ");
+	const lines = content.split("\n");
+	// The title is the first empty H1 after the frontmatter. No closed
+	// frontmatter means no known title line, so no caret is placed.
+	if (lines[0] !== "---") return null;
+	const close = lines.indexOf("---", 1);
+	if (close < 0) return null;
+	const line = lines.indexOf("# ", close + 1);
 	return line < 0 ? null : { line, ch: 2 };
 }
 

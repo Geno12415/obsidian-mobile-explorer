@@ -326,7 +326,7 @@ export class MobileExplorerView extends ItemView {
 
 	// The new note whose first title letter is still to be capitalised (new-note
 	// request, 2027-01-02): its path and the line of its empty H1.
-	private newTitle: { path: string; line: number } | null = null;
+	private newTitle: { path: string; line: number; lines: number } | null = null;
 
 	async onOpen() {
 		// The first letter typed in a new note's title is capitalised (new-note
@@ -4582,7 +4582,7 @@ export class MobileExplorerView extends ItemView {
 	private async openNewNote(file: TFile, content: string) {
 		const leaf = this.app.workspace.getLeaf(false);
 		const at = newNoteTitleCursor(content);
-		this.newTitle = at ? { path: file.path, line: at.line } : null;
+		this.newTitle = at ? { path: file.path, line: at.line, lines: content.split("\n").length } : null;
 		await leaf.openFile(file, {
 			active: true,
 			eState: at ? { focus: true, cursor: { from: at, to: at } } : { focus: true },
@@ -4604,6 +4604,17 @@ export class MobileExplorerView extends ItemView {
 	private capitaliseNewTitle(editor: Editor, info: MarkdownView | MarkdownFileInfo) {
 		const title = this.newTitle;
 		if (!title || info.file?.path !== title.path) return;
+		// Any change to the note's shape (a paste with line breaks, or the
+		// frontmatter fence moved) ends the watch. The title is never changed
+		// then, so pasted text and the frontmatter stay exactly as pasted.
+		if (
+			editor.lineCount() !== title.lines ||
+			editor.getLine(0) !== "---" ||
+			editor.getLine(2) !== "---"
+		) {
+			this.newTitle = null;
+			return;
+		}
 		if ((editor as unknown as { cm?: { composing?: boolean } }).cm?.composing) return;
 		const line = editor.getLine(title.line);
 		const capital = capitalTitleLetter(line);
