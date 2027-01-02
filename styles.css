@@ -1146,7 +1146,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	box-sizing: border-box;
 	width: min(280px, calc(100vw - 16px));
 	overflow-y: auto;
-	padding: 6px 0;
+	padding: 4px 0;
 	border: none;
 	border-radius: var(--radius-l);
 	background-color: var(--background-secondary);
@@ -1156,7 +1156,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 }
 
 .mobile-explorer-sort-heading {
-	padding: 8px var(--sort-inset) 4px;
+	padding: 6px var(--sort-inset) 2px;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	line-height: 1.2;
@@ -1167,7 +1167,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 
 .mobile-explorer-sort-sep {
 	height: 1px;
-	margin: 6px var(--sort-inset);
+	margin: 4px var(--sort-inset);
 	background-color: var(--background-modifier-border);
 }
 
@@ -1178,9 +1178,9 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	gap: 10px;
 	box-sizing: border-box;
 	width: 100%;
-	min-height: 36px;
+	min-height: 34px;
 	margin: 0;
-	padding: 6px var(--sort-inset);
+	padding: 5px var(--sort-inset);
 	border: none;
 	border-radius: 0;
 	background: transparent;
@@ -1200,7 +1200,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	outline-offset: -2px;
 }
 
-/* The selected sort field: brighter text and a purple check at the start. */
+/* The selected sort field: brighter text, its direction, and a purple check at the end. */
 .mobile-explorer-sort-item.is-active {
 	color: var(--text-normal);
 }
@@ -1218,7 +1218,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	height: 18px;
 }
 
-/* Icon column in front of the two toggle rows (pin, locate). */
+/* Fixed icon column at the start of every sort and toggle row (#65). */
 .mobile-explorer-sort-icon {
 	display: flex;
 	flex: 0 0 18px;
@@ -1280,24 +1280,24 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 .mobile-explorer-sort-views {
 	display: flex;
 	gap: 2px;
-	margin: 0 var(--sort-inset) 6px;
-	padding: 3px;
+	margin: 0 var(--sort-inset) 4px;
+	padding: 2px;
 	border-radius: var(--radius-m);
 	background-color: var(--background-primary);
 }
 
 .mobile-explorer-sort-view {
 	display: flex;
-	flex: 1 1 0;
-	flex-direction: column;
+	flex: 1 1 auto;
+	flex-direction: row;
 	align-items: center;
 	justify-content: center;
-	gap: 2px;
+	gap: 4px;
 	box-sizing: border-box;
 	min-width: 0;
-	min-height: 52px;
+	min-height: 34px;
 	margin: 0;
-	padding: 6px 4px;
+	padding: 4px 5px;
 	border: none;
 	border-radius: var(--radius-s);
 	background-color: transparent;
@@ -1319,14 +1319,14 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 }
 
 .mobile-explorer-sort-view-icon svg {
-	width: 20px;
-	height: 20px;
+	width: 18px;
+	height: 18px;
 }
 
 /* Labels wrap instead of being cut off, so the full text always shows. */
 .mobile-explorer-sort-view-text {
 	max-width: 100%;
-	text-align: center;
+	text-align: start;
 	white-space: normal;
 	font-size: var(--font-ui-smaller);
 	line-height: 1.2;
@@ -1337,7 +1337,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	padding: 4px var(--sort-inset) 8px;
+	padding: 2px var(--sort-inset) 6px;
 }
 
 .mobile-explorer-sort-columns-label {
@@ -1352,7 +1352,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	flex: 1 1 auto;
 	gap: 2px;
 	min-width: 0;
-	padding: 3px;
+	padding: 2px;
 	border-radius: var(--radius-m);
 	background-color: var(--background-primary);
 }
@@ -1361,7 +1361,7 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 	flex: 1 1 0;
 	box-sizing: border-box;
 	min-width: 0;
-	min-height: 28px;
+	min-height: 32px;
 	margin: 0;
 	padding: 2px 4px;
 	border: none;

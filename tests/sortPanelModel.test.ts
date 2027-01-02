@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+	FILE_SEARCH_ICON_ID,
+	FILE_SEARCH_ICON_SVG,
+	GRID_ICON_ID,
+	GRID_ICON_SVG,
+	LIST_ICON_ID,
+	LIST_ICON_SVG,
 	LIST_THUMBS_ICON_ID,
 	LIST_THUMBS_ICON_SVG,
-	LOCATE_ICON_ID,
-	LOCATE_ICON_SVG,
+	MENU_ICONS,
 	PIN_ICON_ID,
 	PIN_ICON_SVG,
+	SORT_ICON_IDS,
 	SORT_ROWS,
 	activeSortSide,
 	allSortOrders,
@@ -158,19 +164,43 @@ describe("view rules", () => {
 		expect(columnsRowVisible("list")).toBe(false);
 	});
 
-	it("has an icon for the list with image grid view", () => {
+	it("has an icon for each of the three views, and the list icon is the old list", () => {
+		expect(LIST_ICON_ID).toMatch(/^[a-z-]+$/);
+		expect(LIST_ICON_SVG).toContain('<path d="M8 6h13"/>');
+		expect(GRID_ICON_ID).toMatch(/^[a-z-]+$/);
+		expect(GRID_ICON_SVG.match(/<rect/g)).toHaveLength(4);
 		expect(LIST_THUMBS_ICON_ID).toMatch(/^[a-z-]+$/);
 		expect(LIST_THUMBS_ICON_SVG).toContain("<rect");
 	});
 });
 
 describe("toggle row icons", () => {
-	it("has a pin icon and a locate icon, each with its own id", () => {
+	it("has a pin icon and a file-search icon, each with its own id", () => {
 		expect(PIN_ICON_ID).toMatch(/^[a-z-]+$/);
-		expect(LOCATE_ICON_ID).toMatch(/^[a-z-]+$/);
-		expect(PIN_ICON_ID).not.toBe(LOCATE_ICON_ID);
+		expect(FILE_SEARCH_ICON_ID).toMatch(/^[a-z-]+$/);
+		expect(PIN_ICON_ID).not.toBe(FILE_SEARCH_ICON_ID);
 		expect(PIN_ICON_SVG).toContain("<path");
-		expect(LOCATE_ICON_SVG).toContain("<circle");
+		expect(FILE_SEARCH_ICON_SVG).toContain("<circle");
+		expect(FILE_SEARCH_ICON_SVG).toContain("<path");
+	});
+});
+
+describe("sort field icons", () => {
+	it("has one icon per sort field, with unique ids", () => {
+		const fields = SORT_ROWS.map((r) => r.id);
+		const ids = fields.map((f) => SORT_ICON_IDS[f]);
+		for (const id of ids) expect(id).toMatch(/^[a-z-]+$/);
+		expect(new Set(ids).size).toBe(fields.length);
+	});
+
+	it("registers every menu icon once, with a drawn svg", () => {
+		const ids = MENU_ICONS.map((i) => i.id);
+		expect(new Set(ids).size).toBe(ids.length);
+		for (const id of Object.values(SORT_ICON_IDS)) expect(ids).toContain(id);
+		for (const icon of MENU_ICONS) {
+			expect(icon.svg).toContain('stroke-width="1.75"');
+			expect(icon.svg).toContain("<");
+		}
 	});
 });
 

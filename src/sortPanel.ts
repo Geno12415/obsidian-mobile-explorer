@@ -20,9 +20,12 @@ import { setIcon } from "obsidian";
 import type { SortOrder } from "./pins";
 import type { ViewMode } from "./viewMode";
 import {
+	FILE_SEARCH_ICON_ID,
+	GRID_ICON_ID,
+	LIST_ICON_ID,
 	LIST_THUMBS_ICON_ID,
-	LOCATE_ICON_ID,
 	PIN_ICON_ID,
+	SORT_ICON_IDS,
 	SORT_ROWS,
 	activeSortSide,
 	columnChoices,
@@ -120,7 +123,7 @@ export class SortPanel {
 		this.checkRow(
 			el,
 			"Auto-reveal active file",
-			LOCATE_ICON_ID,
+			FILE_SEARCH_ICON_ID,
 			state.autoReveal,
 			pick(() => actions.setAutoReveal(!state.autoReveal))
 		);
@@ -137,10 +140,10 @@ export class SortPanel {
 	}
 
 	/**
-	 * One sort field. The active field shows a check at the start, and at the
-	 * end an arrow with the meaning of its direction ("A → Z", "Newest first").
-	 * Tapping the active field flips the direction; tapping another selects it
-	 * with its default direction.
+	 * One sort field. A fixed icon column sits at the start (1.0.97, #65). The
+	 * active field shows its direction at the end ("A → Z", "Newest first"), and
+	 * a check at the very end. Tapping the active field flips the direction;
+	 * tapping another selects it with its default direction.
 	 */
 	private sortRow(parent: HTMLElement, row: SortRow, current: SortOrder, onPick: () => void) {
 		const side = activeSortSide(current, row);
@@ -152,8 +155,7 @@ export class SortPanel {
 		item.setAttribute("aria-checked", String(side !== null));
 		item.setAttribute("role", "menuitemradio");
 
-		const check = item.createSpan({ cls: "mobile-explorer-sort-check" });
-		if (side !== null) setIcon(check, "check");
+		setIcon(item.createSpan({ cls: "mobile-explorer-sort-icon" }), SORT_ICON_IDS[row.id]);
 		item.createSpan({ cls: "mobile-explorer-sort-item-text", text: row.label });
 
 		if (side !== null) {
@@ -165,6 +167,8 @@ export class SortPanel {
 			}
 			meaning.createSpan({ cls: "mobile-explorer-sort-meaning-text", text: choice.text });
 		}
+		const check = item.createSpan({ cls: "mobile-explorer-sort-check is-end" });
+		if (side !== null) setIcon(check, "check");
 		item.addEventListener("click", onPick);
 	}
 
@@ -172,9 +176,9 @@ export class SortPanel {
 	private viewRow(parent: HTMLElement, active: ViewMode, onPick: (mode: ViewMode) => void) {
 		const row = parent.createDiv({ cls: "mobile-explorer-sort-views" });
 		const choices: { value: ViewMode; label: string; icon: string }[] = [
-			{ value: "list", label: "List", icon: "list" },
+			{ value: "list", label: "List", icon: LIST_ICON_ID },
 			{ value: "grid", label: "List + image grid", icon: LIST_THUMBS_ICON_ID },
-			{ value: "tiles", label: "Grid", icon: "layout-grid" },
+			{ value: "tiles", label: "Grid", icon: GRID_ICON_ID },
 		];
 		for (const choice of choices) {
 			const on = choice.value === active;
