@@ -612,6 +612,15 @@ describe("Full Grid tiles: tap, selection, long-press (#47)", () => {
 		expect(Menu.last).not.toBeNull();
 		expect(Menu.last!.items.length).toBeGreaterThan(0);
 	});
+
+	it("anchors a long-press menu to the top edge at the finger's x (menu never flips upward)", async () => {
+		const tile = tileNamed("A")!;
+		touch(tile, "touchstart", 100);
+		await vi.advanceTimersByTimeAsync(600);
+		touch(tile, "touchend", 100);
+		await tick();
+		expect(Menu.last!.position).toEqual({ x: 100, y: 0 });
+	});
 });
 
 describe("Full Grid drag and drop (#48)", () => {

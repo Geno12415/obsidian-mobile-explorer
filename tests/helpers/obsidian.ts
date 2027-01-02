@@ -323,7 +323,9 @@ export class Menu {
 	addSeparator() {
 		return this;
 	}
-	showAtPosition() {
+	position: any = null;
+	showAtPosition(position: any) {
+		this.position = position;
 		Menu.last = this;
 	}
 }

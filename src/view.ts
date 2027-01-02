@@ -87,6 +87,7 @@ import {
 	selectionPinPlan,
 } from "./selection";
 import { ConfirmTrashModal } from "./confirmTrash";
+import { touchMenuAnchor } from "./menuAnchor";
 import {
 	EDGE_SPRING_DELAY_MS,
 	EDGE_STRIP_PX,
@@ -3339,7 +3340,7 @@ export class MobileExplorerView extends ItemView {
 	// the touch on Android (and the WebView's own long-press "contextmenu"
 	// cancels it), which used to leave the menu on screen and kill the drag.
 	private addContextMenu(el: HTMLElement, file: TAbstractFile, canDrag = false, fromGrid = false) {
-		const open = (x: number, y: number): Menu | null => {
+		const open = (x: number, y: number, touch = false): Menu | null => {
 			// A long-press can also raise a native "contextmenu" event (Android);
 			// make sure only one menu opens per gesture.
 			const now = Date.now();
@@ -3352,14 +3353,14 @@ export class MobileExplorerView extends ItemView {
 				(this.selectedPaths.size > 1 || this.selectionMode) &&
 				this.selectedPaths.has(file.path)
 			) {
-				return this.showSelectionMenu(x, y);
+				return this.showSelectionMenu(x, y, touch);
 			}
 			if (this.selectionMode) {
 				this.selectionMode = false;
 				this.renderHeader();
 			}
 			if (this.selectedPaths.size > 0) this.clearSelection();
-			return this.showContextMenu(x, y, file);
+			return this.showContextMenu(x, y, file, touch);
 		};
 
 		el.addEventListener("contextmenu", (e) => {
@@ -3457,7 +3458,7 @@ export class MobileExplorerView extends ItemView {
 			} else if (state === "pressed" && drop) {
 				// Held and lifted without moving: now show the menu.
 				if (e.cancelable) e.preventDefault();
-				open(startX, startY);
+				open(startX, startY, true);
 			}
 			state = "idle";
 		};
@@ -3465,7 +3466,7 @@ export class MobileExplorerView extends ItemView {
 		el.addEventListener("touchcancel", finish(false));
 	}
 
-	private showSelectionMenu(x: number, y: number): Menu {
+	private showSelectionMenu(x: number, y: number, touch = false): Menu {
 		const items = this.getSelectedItems();
 		const files = items.filter((f) => f instanceof TFile);
 		const menu = new Menu();
@@ -3492,7 +3493,9 @@ export class MobileExplorerView extends ItemView {
 				.setWarning(true)
 				.onClick(() => this.confirmTrash(items))
 		);
-		menu.showAtPosition({ x, y });
+		menu.showAtPosition(
+			touch ? touchMenuAnchor(x, window.innerWidth) : { x, y }
+		);
 		return menu;
 	}
 
@@ -3631,7 +3634,7 @@ export class MobileExplorerView extends ItemView {
 		}
 	}
 
-	private showContextMenu(x: number, y: number, file: TAbstractFile): Menu {
+	private showContextMenu(x: number, y: number, file: TAbstractFile, touch = false): Menu {
 		const menu = new Menu();
 
 		// The native file explorer adds core items (Open in new tab, Rename,
@@ -3764,7 +3767,9 @@ export class MobileExplorerView extends ItemView {
 			);
 		}
 
-		menu.showAtPosition({ x, y });
+		menu.showAtPosition(
+			touch ? touchMenuAnchor(x, window.innerWidth) : { x, y }
+		);
 		return menu;
 	}
 
