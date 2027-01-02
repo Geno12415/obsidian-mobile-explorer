@@ -2,8 +2,11 @@
 //
 // Our own menu, not Obsidian's Menu class: it is a body-level fixed box placed
 // from the button's rectangle, the same approach as the drag ghost (no popover
-// API). It is flat and dark like Obsidian's menus, 280px wide, and uses theme
-// variables only. Layout uses logical properties, so it mirrors for RTL.
+// API). It is one solid surface (Obsidian's secondary background, soft shadow,
+// rounded corners), 280px wide, and uses theme variables only, so it follows
+// light and dark themes. Rows are not boxed: every row shares the same inset
+// from the edges, and thin dividers only separate sections. Layout uses logical
+// properties, so it mirrors for RTL.
 //
 // Sections: "Sort by" (four fields, each with its direction), "View" (list or
 // list with image grid, plus the Columns row only in the grid view), and two
@@ -18,6 +21,8 @@ import type { SortOrder } from "./pins";
 import type { ViewMode } from "./viewMode";
 import {
 	LIST_THUMBS_ICON_ID,
+	LOCATE_ICON_ID,
+	PIN_ICON_ID,
 	SORT_ROWS,
 	activeSortSide,
 	columnChoices,
@@ -108,12 +113,14 @@ export class SortPanel {
 		this.checkRow(
 			el,
 			"Pinned notes above folders",
+			PIN_ICON_ID,
 			state.pinnedAboveFolders,
 			pick(() => actions.setPinnedAboveFolders(!state.pinnedAboveFolders))
 		);
 		this.checkRow(
 			el,
 			"Auto-reveal active file",
+			LOCATE_ICON_ID,
 			state.autoReveal,
 			pick(() => actions.setAutoReveal(!state.autoReveal))
 		);
@@ -203,17 +210,23 @@ export class SortPanel {
 		}
 	}
 
-	/** A full-width row with a check at the start when on. */
-	private checkRow(parent: HTMLElement, title: string, on: boolean, onClick: () => void) {
+	/**
+	 * A full-width toggle row. A fixed icon column sits at the start, and the
+	 * check for the on-state sits at the end (right edge), so the row reads
+	 * icon, text, check.
+	 */
+	private checkRow(parent: HTMLElement, title: string, iconId: string, on: boolean, onClick: () => void) {
 		const item = parent.createEl("button", {
-			cls: "mobile-explorer-sort-item",
+			cls: "mobile-explorer-sort-item is-toggle",
 			attr: { type: "button", role: "menuitemcheckbox" },
 		});
 		item.setAttribute("aria-checked", String(on));
 		item.setAttribute("aria-label", title);
-		const check = item.createSpan({ cls: "mobile-explorer-sort-check" });
-		if (on) setIcon(check, "check");
+		const icon = item.createSpan({ cls: "mobile-explorer-sort-icon" });
+		setIcon(icon, iconId);
 		item.createSpan({ cls: "mobile-explorer-sort-item-text", text: title });
+		const check = item.createSpan({ cls: "mobile-explorer-sort-check is-end" });
+		if (on) setIcon(check, "check");
 		item.addEventListener("click", onClick);
 	}
 

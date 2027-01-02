@@ -141,13 +141,42 @@ export function columnsRowVisible(mode: ViewMode): boolean {
 	return mode === "grid" || mode === "tiles";
 }
 
-/** Id of the icon for the "List + image grid" view: list rows with small square thumbnails. */
+/**
+ * The three icons of the menu (1.0.95, #64). They are drawn on the 24-unit
+ * grid that Obsidian's own icons use, in the same stroke style (2 units, round
+ * ends), and scaled to the 100-unit viewBox that addIcon expects.
+ */
+const ICON_STROKE_OPEN =
+	'<g transform="scale(4.1667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
+const ICON_STROKE_CLOSE = "</g>";
+
+/** Id of the icon for the "List + image grid" view: two short lines at the top right, two small squares under them at the bottom left. */
 export const LIST_THUMBS_ICON_ID = "mobile-explorer-list-thumbs";
 
 /** SVG for that icon, on the 100x100 viewBox addIcon expects. */
 export const LIST_THUMBS_ICON_SVG =
-	'<g fill="currentColor">' +
-	'<rect x="8" y="14" width="24" height="22" rx="3"/><rect x="42" y="21" width="50" height="8" rx="4"/>' +
-	'<rect x="8" y="39" width="24" height="22" rx="3"/><rect x="42" y="46" width="50" height="8" rx="4"/>' +
-	'<rect x="8" y="64" width="24" height="22" rx="3"/><rect x="42" y="71" width="50" height="8" rx="4"/>' +
-	"</g>";
+	ICON_STROKE_OPEN +
+	'<path d="M11 6h10"/><path d="M11 11h10"/>' +
+	'<rect x="2" y="14" width="7" height="7" rx="1.5"/><rect x="11" y="14" width="7" height="7" rx="1.5"/>' +
+	ICON_STROKE_CLOSE;
+
+/** Id of the pin icon in front of "Pinned notes above folders". */
+export const PIN_ICON_ID = "mobile-explorer-pin";
+
+/** SVG for the pin icon (lucide-style pin). */
+export const PIN_ICON_SVG =
+	ICON_STROKE_OPEN +
+	'<line x1="12" x2="12" y1="17" y2="22"/>' +
+	'<path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/>' +
+	ICON_STROKE_CLOSE;
+
+/** Id of the locate icon in front of "Auto-reveal active file". */
+export const LOCATE_ICON_ID = "mobile-explorer-locate";
+
+/** SVG for the locate icon (a target with four ticks). */
+export const LOCATE_ICON_SVG =
+	ICON_STROKE_OPEN +
+	'<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/>' +
+	'<line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/>' +
+	'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/>' +
+	ICON_STROKE_CLOSE;

@@ -40,7 +40,14 @@ import {
 import type { CounterMode } from "./counters";
 import { printNote } from "./print";
 import { CUSTOM_ICON_SVG } from "./fileType";
-import { LIST_THUMBS_ICON_ID, LIST_THUMBS_ICON_SVG } from "./sortPanelModel";
+import {
+	LIST_THUMBS_ICON_ID,
+	LIST_THUMBS_ICON_SVG,
+	LOCATE_ICON_ID,
+	LOCATE_ICON_SVG,
+	PIN_ICON_ID,
+	PIN_ICON_SVG,
+} from "./sortPanelModel";
 import { autoRenameTarget, firstHeading, isDefaultNoteName } from "./autoRename";
 import { isTrashableEmptyNote } from "./emptyNotes";
 import { migrateSettings } from "./settingsMigration";
@@ -250,6 +257,8 @@ export default class MobileExplorerPlugin extends Plugin {
 			addIcon(iconId, svg);
 		}
 		addIcon(LIST_THUMBS_ICON_ID, LIST_THUMBS_ICON_SVG);
+		addIcon(PIN_ICON_ID, PIN_ICON_SVG);
+		addIcon(LOCATE_ICON_ID, LOCATE_ICON_SVG);
 		this.addSettingTab(new MobileExplorerSettingTab(this));
 
 		this.registerView(VIEW_TYPE, (leaf) => new MobileExplorerView(leaf, this));

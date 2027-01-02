@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
 	LIST_THUMBS_ICON_ID,
 	LIST_THUMBS_ICON_SVG,
+	LOCATE_ICON_ID,
+	LOCATE_ICON_SVG,
+	PIN_ICON_ID,
+	PIN_ICON_SVG,
 	SORT_ROWS,
 	activeSortSide,
 	allSortOrders,
@@ -157,6 +161,16 @@ describe("view rules", () => {
 	it("has an icon for the list with image grid view", () => {
 		expect(LIST_THUMBS_ICON_ID).toMatch(/^[a-z-]+$/);
 		expect(LIST_THUMBS_ICON_SVG).toContain("<rect");
+	});
+});
+
+describe("toggle row icons", () => {
+	it("has a pin icon and a locate icon, each with its own id", () => {
+		expect(PIN_ICON_ID).toMatch(/^[a-z-]+$/);
+		expect(LOCATE_ICON_ID).toMatch(/^[a-z-]+$/);
+		expect(PIN_ICON_ID).not.toBe(LOCATE_ICON_ID);
+		expect(PIN_ICON_SVG).toContain("<path");
+		expect(LOCATE_ICON_SVG).toContain("<circle");
 	});
 });
 
