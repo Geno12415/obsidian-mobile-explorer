@@ -1165,3 +1165,59 @@ describe("New note caret and title capital (new-note request)", () => {
 		expect(leaf.text.split("\n")[3]).toBe("# مa");
 	});
 });
+
+describe("drag card follows the finger up over the header (1.0.95, #63)", () => {
+	// The 1.0.90 to 1.0.94 ghost stopped just under the header buttons row, so
+	// a finger above that line left the card stuck there. The card must sit a
+	// fixed 16 px above the finger wherever the finger is, and auto-scroll must
+	// still run at the list edges.
+	// jsdom has no Range.getClientRects, which the ghost's text measure uses.
+	// An empty list is enough here: the ghost width is not under test.
+	const hadRangeRects = "getClientRects" in Range.prototype;
+	beforeEach(() => {
+		if (!hadRangeRects) {
+			(Range.prototype as any).getClientRects = () => [];
+		}
+	});
+	afterEach(() => {
+		if (!hadRangeRects) delete (Range.prototype as any).getClientRects;
+	});
+
+	it("places the card 16 px above the finger, not at the buttons row, when the finger is above the list top", () => {
+		const v = view as any;
+		const row = v.headerEl.querySelector(".mobile-explorer-title-row") as HTMLElement;
+		expect(row).not.toBeNull();
+		// Buttons row ends at y=90 on a phone, as in the screenshot.
+		row.getBoundingClientRect = () => ({ top: 10, bottom: 90, left: 0, right: 360, width: 360, height: 80 }) as DOMRect;
+		v.beginTouchDrag(byPath("visible.md"));
+		const ghost = v.touchGhostEl as HTMLElement;
+		const gh = v.touchGhostHeight as number;
+		expect(ghost).toBeTruthy();
+
+		v.applyTouchDrag(180, 120);
+		expect(ghost.style.top).toBe(`${120 - gh - 16}px`);
+		v.applyTouchDrag(180, 100);
+		expect(ghost.style.top).toBe(`${100 - gh - 16}px`);
+		// Still on screen: a finger at the very top keeps the card at the margin.
+		v.applyTouchDrag(180, 0);
+		expect(ghost.style.top).toBe("8px");
+
+		v.endTouchDrag(false);
+	});
+
+	it("keeps auto-scroll at the list's top and bottom edges and not in the middle", () => {
+		const v = view as any;
+		(view.listEl as HTMLElement).getBoundingClientRect = () =>
+			({ top: 100, bottom: 600, left: 0, right: 360, width: 360, height: 500 }) as DOMRect;
+		v.beginTouchDrag(byPath("visible.md"));
+
+		v.applyTouchDrag(180, 120);
+		expect(v.touchScrollSpeed).toBe(-10);
+		v.applyTouchDrag(180, 300);
+		expect(v.touchScrollSpeed).toBe(0);
+		v.applyTouchDrag(180, 580);
+		expect(v.touchScrollSpeed).toBe(10);
+
+		v.endTouchDrag(false);
+	});
+});

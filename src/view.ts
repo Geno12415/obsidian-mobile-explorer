@@ -4201,18 +4201,10 @@ export class MobileExplorerView extends ItemView {
 			// Center-x follows the finger, clamped inside the viewport.
 			let left = x - gw / 2;
 			left = Math.max(margin, Math.min(left, Math.max(margin, vw - gw - margin)));
-			// Bottom edge a fixed gap above the finger (the finger
-			// never hides the ghost, and the gap does not grow with
-			// the ghost's height). 1.0.88 (#16): when that lands over the
-			// header buttons, the ghost goes below the finger instead.
-			// 1.0.89: only the buttons row counts. The header's subtitle
-			// line under it is not a control, and counting it flipped the
-			// ghost under the finger for any finger near the top of the list.
-			const buttonRow = this.headerEl?.isConnected
-				? this.headerEl.querySelector<HTMLElement>(".mobile-explorer-title-row")
-				: null;
-			const headerBottom = buttonRow ? buttonRow.getBoundingClientRect().bottom : 0;
-			const top = ghostTopPx(y, gh, headerBottom, vh, 16, margin);
+			// Top edge a fixed gap above the finger, wherever the finger
+			// is, so the ghost never stops under the header buttons (1.0.95,
+			// #63). Only the screen limits it (ghostTopPx).
+			const top = ghostTopPx(y, gh, vh, 16, margin);
 			// A grid ghost (#48) is centred on the finger, not above it, so it
 			// moves exactly with the finger. Rows keep the placement above.
 			if (this.touchGhostGrid) {

@@ -178,7 +178,7 @@ function ghostAt(screen: Screen, size: GhostSize, x: number, y: number): ZoneRec
 	const gh = size.h;
 	let left = x - gw / 2;
 	left = Math.max(MARGIN, Math.min(left, Math.max(MARGIN, screen.vw - gw - MARGIN)));
-	const top = ghostTopPx(y, gh, HEADER_H, VIEW_H, GAP, MARGIN);
+	const top = ghostTopPx(y, gh, VIEW_H, GAP, MARGIN);
 	return { left, top, right: left + gw, bottom: top + gh };
 }
 
@@ -314,24 +314,29 @@ describe("drag matrix: every zone, every ghost size, every state (1.0.88, #16)",
 					expect(bad.slice(0, 5), "trash without the finger on it").toEqual([]);
 				});
 
-				it(`the held note never covers the header buttons while the finger is in the list: ${label}`, () => {
+				it(`the held note follows the finger up over the header buttons, and the finger still picks the button (1.0.95, #63): ${label}`, () => {
 					const screen = screenFor(vw, rtl, state);
-					const overlaps: string[] = [];
+					const wrong: string[] = [];
 					for (const size of SIZES) {
-						for (let y = HEADER_H; y <= VIEW_H; y += 6) {
+						for (let y = 0; y <= VIEW_H; y += 6) {
 							for (let x = 0; x <= vw; x += 6) {
-								const g = ghostAt(screen, size, x, y);
-								for (const zone of Object.keys(screen.buttons) as DragZone[]) {
-									const r = screen.buttons[zone];
-									if (!r) continue;
-									const hit =
-										g.left < r.right && r.left < g.right && g.top < r.bottom && r.top < g.bottom;
-									if (hit) overlaps.push(`${zone} / ${size.label} at ${x},${y}`);
-								}
+								// The ghost sits GAP above the finger; only the screen limits it.
+								const want = Math.min(
+									Math.max(y - size.h - GAP, MARGIN),
+									Math.max(MARGIN, VIEW_H - size.h - MARGIN)
+								);
+								if (ghostAt(screen, size, x, y).top !== want) wrong.push(`${size.label} at ${x},${y}`);
 							}
 						}
 					}
-					expect(overlaps.slice(0, 5), "ghost over a button").toEqual([]);
+					expect(wrong.slice(0, 5), "ghost not following the finger").toEqual([]);
+					for (const zone of Object.keys(screen.buttons) as DragZone[]) {
+						const r = screen.buttons[zone];
+						if (!r) continue;
+						const cx = (r.left + r.right) / 2;
+						const cy = (r.top + r.bottom) / 2;
+						expect(targetAt(screen, SIZES[0], cx, cy), `finger on ${zone}`).toBe(zone);
+					}
 				});
 
 				it(`the held note stays on screen and within the width cap: ${label}`, () => {
