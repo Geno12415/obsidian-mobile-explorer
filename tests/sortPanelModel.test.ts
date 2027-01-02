@@ -172,6 +172,22 @@ describe("view rules", () => {
 		expect(LIST_THUMBS_ICON_ID).toMatch(/^[a-z-]+$/);
 		expect(LIST_THUMBS_ICON_SVG).toContain("<rect");
 	});
+
+	it("draws the List + image grid icon like the owner's picture (1.0.98, #66)", () => {
+		// Two rows on top: a round dot and a line, each row; two equal squares under them.
+		expect(LIST_THUMBS_ICON_SVG.match(/<circle/g)).toHaveLength(2);
+		expect(LIST_THUMBS_ICON_SVG.match(/<path d="M9\.85 /g)).toHaveLength(2);
+		const squares = LIST_THUMBS_ICON_SVG.match(/<rect [^>]*>/g) ?? [];
+		expect(squares).toHaveLength(2);
+		for (const sq of squares) {
+			expect(sq).toContain('width="4.8" height="4.7"');
+			expect(sq).toContain('rx="1"');
+		}
+		// Same stroke style as the List and Grid icons.
+		expect(LIST_THUMBS_ICON_SVG).toContain('stroke-width="1.75"');
+		expect(LIST_THUMBS_ICON_SVG).toContain('stroke-linecap="round"');
+		expect(LIST_THUMBS_ICON_SVG).toContain('stroke-linejoin="round"');
+	});
 });
 
 describe("toggle row icons", () => {

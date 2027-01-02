@@ -150,14 +150,21 @@ const ICON_STROKE_OPEN =
 	'<g transform="scale(4.1667)" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">';
 const ICON_STROKE_CLOSE = "</g>";
 
-/** Id of the icon for the "List + image grid" view: two short lines at the top right, two small squares under them at the bottom left. */
+/**
+ * Id of the icon for the "List + image grid" view, drawn as the owner's picture (1.0.98, #66):
+ * two list rows on top (a round dot, then a long rounded line to its right), and under them
+ * two equal outlined rounded squares side by side across the full width.
+ */
 export const LIST_THUMBS_ICON_ID = "mobile-explorer-list-thumbs";
 
 /** SVG for that icon, on the 100x100 viewBox addIcon expects. */
 export const LIST_THUMBS_ICON_SVG =
 	ICON_STROKE_OPEN +
-	'<path d="M11 5h10"/><path d="M11 10h10"/>' +
-	'<rect x="3" y="14" width="5" height="5" rx="1"/><rect x="11" y="14" width="5" height="5" rx="1"/>' +
+	'<circle cx="5.67" cy="5.4" r="1.02" fill="currentColor" stroke="none"/>' +
+	'<circle cx="5.67" cy="9.65" r="1.02" fill="currentColor" stroke="none"/>' +
+	'<path d="M9.85 5.4H18.3"/><path d="M9.85 9.65H18.3"/>' +
+	'<rect x="5.6" y="14.05" width="4.8" height="4.7" rx="1"/>' +
+	'<rect x="13.65" y="14.05" width="4.8" height="4.7" rx="1"/>' +
 	ICON_STROKE_CLOSE;
 
 /** Id of the "List" view icon: the old list icon (bullets and lines). */
