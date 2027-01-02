@@ -1,6 +1,5 @@
 import {
 	FuzzySuggestModal,
-	getAllTags,
 	ItemView,
 	MarkdownView,
 	Menu,
@@ -22,7 +21,6 @@ import { calendarDaysAgo, startOfDay } from "./dates";
 import { SortPanel, type SortPanelActions, type SortPanelState } from "./sortPanel";
 import { isShownFile } from "./filters";
 import { folderNotePath, isFolderNoteName, moveFolderNoteFirst } from "./folderNotes";
-import { matchesSearch, parseSearch, searchUsesTags } from "./searchFilter";
 import { canMoveInto, type DragSource } from "./dropTarget";
 import { capitalTitleLetter, newNoteContent, newNoteTitleCursor } from "./newFile";
 import { attachmentCount, folderSize, formatSize, metaExtension, showsFileStats, type SizeNode } from "./sizes";
@@ -737,7 +735,7 @@ export class MobileExplorerView extends ItemView {
 	/** Saves the new order of this folder with the dragged items placed beside the target row. */
 	private reorderDragged(targetPath: string, after: boolean) {
 		const folder = this.currentFolder;
-		const visible = this.visibleChildren(folder).map((f) => f.path);
+		const visible = this.getSortedChildren(folder).map((f) => f.path);
 		const next = placeMoved(visible, this.draggedPaths, targetPath, after);
 		if (next.every((p, i) => p === visible[i])) return;
 		void this.plugin.setManualOrder(this.folderKey(folder), next);
@@ -1451,7 +1449,6 @@ export class MobileExplorerView extends ItemView {
 					file instanceof TFolder
 				) {
 					this.currentFolder = file;
-					this.resetFilter();
 					this.renderHeader();
 					this.debouncedRefresh();
 					return;
@@ -1560,7 +1557,6 @@ export class MobileExplorerView extends ItemView {
 		this.showingRecents = false;
 		if (!keepSelection) this.resetSelection();
 		this.currentFolder = folder;
-		this.resetFilter();
 		this.renderHeader();
 		this.renderList(restorePath);
 	}
@@ -1680,7 +1676,6 @@ export class MobileExplorerView extends ItemView {
 			} else {
 				this.showingRecents = false;
 				this.currentFolder = target;
-				this.resetFilter();
 			}
 			this.renderHeader();
 			this.renderList(direction === "back" ? cameFrom : undefined);
@@ -1872,78 +1867,6 @@ export class MobileExplorerView extends ItemView {
 
 	// --- Rendering ---
 
-	/** In-list filter (#8): whether the bar is open, its text, and the input element. */
-	private filterOpen = false;
-	private filterQuery = "";
-	private filterInputEl: HTMLInputElement | null = null;
-
-	private resetFilter() {
-		this.filterOpen = false;
-		this.filterQuery = "";
-		this.filterInputEl = null;
-	}
-
-	private toggleFilter() {
-		this.filterOpen = !this.filterOpen;
-		if (!this.filterOpen) this.filterQuery = "";
-		this.renderHeader();
-		this.renderList();
-		// Focus inside the tap handler so the phone keyboard opens.
-		if (this.filterOpen) this.filterInputEl?.focus();
-	}
-
-	/** Rows of a folder after the filter. Only the folder on screen is filtered. */
-	private visibleChildren(folder: TFolder): TAbstractFile[] {
-		const all = this.getSortedChildren(folder);
-		if (!this.filterOpen || folder !== this.currentFolder) return all;
-		return this.applySearch(all);
-	}
-
-	private applySearch(items: TAbstractFile[]): TAbstractFile[] {
-		const search = parseSearch(this.filterQuery);
-		if (search.length === 0) return items;
-		const withTags = searchUsesTags(search);
-		return items.filter((item) => {
-			if (item instanceof TFile) {
-				const tags = withTags ? this.tagsOf(item) : [];
-				return matchesSearch(search, item.basename, tags);
-			}
-			return matchesSearch(search, item.name);
-		});
-	}
-
-	private tagsOf(file: TFile): string[] {
-		const cache = this.app.metadataCache.getFileCache(file);
-		return (cache && getAllTags(cache)) || [];
-	}
-
-	/** The filter bar under the title row. Typing re-renders only the list, so the input keeps focus. */
-	private renderFilterBar() {
-		const bar = this.headerEl.createDiv("mobile-explorer-filter-bar");
-		const input = bar.createEl("input", { cls: "mobile-explorer-filter-input" });
-		input.type = "text";
-		input.value = this.filterQuery;
-		input.placeholder = "Filter: word -skip tag:#work";
-		input.setAttr("aria-label", "Filter this folder");
-		input.setAttr("autocapitalize", "off");
-		input.setAttr("autocorrect", "off");
-		input.spellcheck = false;
-		this.filterInputEl = input;
-		input.addEventListener("input", () => {
-			this.filterQuery = input.value;
-			this.renderList();
-		});
-		const clear = bar.createDiv("mobile-explorer-filter-clear");
-		setIcon(clear, "x");
-		clear.setAttr("aria-label", "Clear filter");
-		clear.addEventListener("click", () => {
-			this.filterQuery = "";
-			input.value = "";
-			this.renderList();
-			input.focus();
-		});
-	}
-
 	private renderHeader() {
 		this.headerEl.empty();
 		// Leaving Recents returns to the folder it was opened from.
@@ -2007,13 +1930,6 @@ export class MobileExplorerView extends ItemView {
 			this.setupDropZone(back, this.backDropOptions());
 		}
 
-		// The count line sits in the icon row, left of the icons (header polish).
-		const countText = this.headerCountText();
-		if (countText) {
-			const subtitle = titleRow.createDiv("mobile-explorer-subtitle");
-			subtitle.textContent = countText;
-		}
-
 		const shortcuts = titleRow.createDiv("mobile-explorer-shortcuts");
 		this.renderShortcutButtons(shortcuts);
 
@@ -2022,11 +1938,6 @@ export class MobileExplorerView extends ItemView {
 		if (variant === "drag") {
 			this.renderDragDropButtons(actions);
 		} else if (!this.showingRecents) {
-			const searchBtn = actions.createDiv("mobile-explorer-action-btn");
-			setIcon(searchBtn, "search");
-			searchBtn.setAttr("aria-label", this.filterOpen ? "Close filter" : "Filter this folder");
-			searchBtn.addEventListener("click", () => this.toggleFilter());
-
 			const sortBtn = actions.createDiv("mobile-explorer-action-btn");
 			setIcon(sortBtn, "arrow-up-narrow-wide");
 			if (this.isDesktop) {
@@ -2035,10 +1946,6 @@ export class MobileExplorerView extends ItemView {
 			sortBtn.addEventListener("click", () =>
 				this.sortPanel.toggle(sortBtn, this.sortPanelState(), this.sortPanelActions())
 			);
-		}
-
-		if (this.filterOpen && variant === "normal" && !this.showingRecents) {
-			this.renderFilterBar();
 		}
 
 		if (variant === "normal") {
@@ -2051,6 +1958,14 @@ export class MobileExplorerView extends ItemView {
 			const newNoteBtn = actions.createDiv("mobile-explorer-action-btn");
 			setIcon(newNoteBtn, "square-pen");
 			newNoteBtn.addEventListener("click", () => void this.createNewNote());
+		}
+
+		// The count line gets its own row under the title row, so the title
+		// keeps the full width and the count is never cut by the icons.
+		const countText = this.headerCountText();
+		if (countText) {
+			const subtitle = this.headerEl.createDiv("mobile-explorer-subtitle mobile-explorer-count-line");
+			subtitle.textContent = countText;
 		}
 	}
 
@@ -2630,11 +2545,11 @@ export class MobileExplorerView extends ItemView {
 			this.pendingGridPaths.clear();
 		}
 		if (track) this.resetPreviewObserver();
-		const children = this.visibleChildren(folder);
+		const children = this.getSortedChildren(folder);
 
 		if (children.length === 0) {
 			const empty = target.createDiv("mobile-explorer-empty");
-			empty.textContent = this.filterOpen && this.filterQuery.trim() !== "" ? "No matches" : "No items";
+			empty.textContent = "No items";
 			return;
 		}
 
@@ -3655,18 +3570,6 @@ export class MobileExplorerView extends ItemView {
 					.setIcon("lucide-folder-tree")
 					.setSection("action")
 					.onClick(() => this.promptMove([folder]))
-			);
-		}
-		const search = this.internalPlugin("global-search") as {
-			openGlobalSearch?: (q: string) => void;
-		} | null;
-		if (search?.openGlobalSearch && !has("Search in folder")) {
-			menu.addItem((item) =>
-				item
-					.setTitle("Search in folder")
-					.setIcon("lucide-search")
-					.setSection("action")
-					.onClick(() => search.openGlobalSearch?.(`path:"${folder.path}/"`))
 			);
 		}
 		if (!has("Copy path")) {

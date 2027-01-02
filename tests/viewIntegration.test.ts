@@ -28,8 +28,6 @@ let editorChange: ((editor: any, info: any) => void) | null = null;
 // it open until a test answers, the way the real dialog waits for a click.
 let prompted: string[];
 let answerPending: ((ok: boolean) => Promise<void>) | null;
-// Metadata per file for the tag filter (#8). The default has no tags.
-let cacheOf: (f: any) => any = () => null;
 
 const tick = () => vi.advanceTimersByTimeAsync(500);
 
@@ -61,7 +59,7 @@ async function open() {
 		vault,
 		fileManager,
 		workspace: { onLayoutReady: (cb: () => void) => cb(), getActiveFile: () => null, getLeaf: () => leaf, on: (name: string, cb: any) => { if (name === "editor-change") editorChange = cb; return {}; }, trigger: () => {} },
-		metadataCache: { on: () => ({}), getFileCache: (f: any) => cacheOf(f) },
+		metadataCache: { on: () => ({}), getFileCache: () => null },
 	};
 	const plugin = {
 		settings,
@@ -125,7 +123,6 @@ beforeEach(async () => {
 	prompted = [];
 	answerPending = null;
 	failOn = null;
-	cacheOf = () => null;
 	settings = { sortOrder: "alphabetical", showRecents: true, shortcuts: [], counterMode: "current" };
 	await open();
 });
@@ -479,6 +476,36 @@ describe("Display size (#28)", () => {
 	});
 });
 
+describe("Header count line on its own row (1.0.94)", () => {
+	const countLine = () => view.contentEl.querySelector(".mobile-explorer-count-line") as HTMLElement | null;
+
+	it("puts the count under the title row, not inside it", () => {
+		const line = countLine();
+		expect(line).not.toBeNull();
+		expect(line!.textContent).toMatch(/\d/);
+		const header = view.contentEl.querySelector(".mobile-explorer-header") as HTMLElement;
+		const titleRow = header.querySelector(".mobile-explorer-title-row") as HTMLElement;
+		expect(line!.parentElement).toBe(header);
+		expect(line!.previousElementSibling).toBe(titleRow);
+		expect(titleRow.contains(line)).toBe(false);
+	});
+
+	it("keeps the count after the title row when the count is shown in a folder", async () => {
+		settings.counterMode = "recursive";
+		view.onSettingsChanged();
+		await tick();
+		expect(countLine()).not.toBeNull();
+		expect(countLine()!.parentElement).toBe(view.contentEl.querySelector(".mobile-explorer-header"));
+	});
+
+	it("is left out when the counter is hidden", async () => {
+		settings.counterMode = "hidden";
+		view.onSettingsChanged();
+		await tick();
+		expect(countLine()).toBeNull();
+	});
+});
+
 describe("Full Grid tiles: note text (#44, #45)", () => {
 	// Reports every cell as on screen when it is watched, so the text loads.
 	class VisibleObserver {
@@ -770,88 +797,6 @@ describe("Full Grid sort and manual order (#51)", () => {
 	});
 });
 
-describe("In-list search (#8)", () => {
-	beforeEach(() => {
-		// Focus only counts for an element that is in the page.
-		document.body.appendChild(view.contentEl);
-	});
-	const input = () => $(".mobile-explorer-filter-input") as HTMLInputElement | null;
-	async function toggleSearch() {
-		icon("search")!.click();
-		await tick();
-	}
-	async function type(text: string) {
-		const el = input()!;
-		el.value = text;
-		el.dispatchEvent(new Event("input"));
-		await tick();
-	}
-
-	it("opens from the header with the keyboard focus on the input", async () => {
-		await enter("A");
-		await toggleSearch();
-		expect(input()).not.toBeNull();
-		expect(document.activeElement).toBe(input());
-	});
-
-	it("filters this folder's rows as you type", async () => {
-		await enter("A");
-		await toggleSearch();
-		await type("sec2");
-		expect(names()).toEqual(["secret2"]);
-	});
-
-	it("supports NOT and OR", async () => {
-		await enter("A");
-		await toggleSearch();
-		await type("secret -1");
-		expect(names()).toEqual(["secret2"]);
-		await type("1 | Sub");
-		expect(names().sort()).toEqual(["Sub", "secret1"]);
-	});
-
-	it("shows No matches, and the clear button brings the rows back", async () => {
-		await enter("A");
-		await toggleSearch();
-		await type("zzzz");
-		expect(names()).toEqual([]);
-		expect($(".mobile-explorer-empty")!.textContent).toBe("No matches");
-		($(".mobile-explorer-filter-clear") as HTMLElement).click();
-		await tick();
-		expect(input()!.value).toBe("");
-		expect(names()).toEqual(["Sub", "secret1", "secret2"]);
-	});
-
-	it("closing the filter shows every row again", async () => {
-		await enter("A");
-		await toggleSearch();
-		await type("sub");
-		expect(names()).toEqual(["Sub"]);
-		await toggleSearch();
-		expect(input()).toBeNull();
-		expect(names()).toEqual(["Sub", "secret1", "secret2"]);
-	});
-
-	it("resets when another folder is opened", async () => {
-		await enter("A");
-		await toggleSearch();
-		await type("secret1");
-		await enter("A/Sub");
-		expect(input()).toBeNull();
-		expect(names()).toEqual(["deep"]);
-	});
-
-	it("matches tags from the file's metadata", async () => {
-		cacheOf = (f: any) => (f.path === "A/secret2.md" ? { tags: [{ tag: "#work/2027" }] } : null);
-		await enter("A");
-		await toggleSearch();
-		await type("tag:#work");
-		expect(names()).toEqual(["secret2"]);
-		await type("tag:#home");
-		expect(names()).toEqual([]);
-	});
-});
-
 describe("Full Grid video badge and duration (#53)", () => {
 	// Reports every cell as on screen when it is watched, so the length loads.
 	class VisibleObserver {
@@ -917,69 +862,6 @@ describe("Full Grid video badge and duration (#53)", () => {
 		expect(tile.querySelectorAll(".mobile-explorer-grid-duration")).toHaveLength(1);
 	});
 });
-
-describe("Full Grid search results as tiles (#52)", () => {
-	const input = () => $(".mobile-explorer-filter-input") as HTMLInputElement | null;
-	const tileNames = () =>
-		[...view.contentEl.querySelectorAll(".mobile-explorer-grid-item .mobile-explorer-grid-name")].map(
-			(el: any) => el.textContent as string
-		);
-	const rowCount = () => view.contentEl.querySelectorAll(".mobile-explorer-item-name").length;
-	async function toggleSearch() {
-		icon("search")!.click();
-		await tick();
-	}
-	async function type(text: string) {
-		const el = input()!;
-		el.value = text;
-		el.dispatchEvent(new Event("input"));
-		await tick();
-	}
-	beforeEach(async () => {
-		settings.viewMode = "tiles";
-		view.onSettingsChanged();
-		await enter("A");
-	});
-
-	it("in the Grid the matches are tiles, with no rows", async () => {
-		await toggleSearch();
-		await type("sec2");
-		expect(tileNames()).toEqual(["secret2"]);
-		expect(rowCount()).toBe(0);
-	});
-
-	it("a matching folder is a folder tile among the results", async () => {
-		await toggleSearch();
-		await type("sub");
-		expect(tileNames()).toEqual(["Sub"]);
-		expect(view.contentEl.querySelector(".mobile-explorer-grid-item:not(.is-file)")).not.toBeNull();
-	});
-
-	it("no match shows the empty message and no tiles", async () => {
-		await toggleSearch();
-		await type("zzz");
-		expect(tileNames()).toEqual([]);
-		expect(view.contentEl.querySelector(".mobile-explorer-empty")?.textContent).toBe("No matches");
-	});
-
-	it("clearing the search brings every tile back", async () => {
-		await toggleSearch();
-		await type("sec2");
-		await type("");
-		expect(tileNames()).toEqual(["Sub", "secret1", "secret2"]);
-	});
-
-	it("the List view keeps its rows for the same search", async () => {
-		settings.viewMode = "list";
-		view.onSettingsChanged();
-		await enter("A");
-		await toggleSearch();
-		await type("sec2");
-		expect(names()).toEqual(["secret2"]);
-		expect(tileNames()).toEqual([]);
-	});
-});
-
 
 describe("Full Grid big folders and keyboard (#54, #55)", () => {
 	it("draws a big folder in chunks, and ends with every tile (#54)", async () => {

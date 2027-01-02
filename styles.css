@@ -108,16 +108,12 @@
 	padding-bottom: 4px;
 }
 
-/* The count line lives in the icon row, filling the space left of the icons. */
-.mobile-explorer-title-row > .mobile-explorer-subtitle {
-	flex: 1 1 0;
-	min-width: 0;
-	padding: 0 12px 0 0;
-	text-align: end;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+/* The count line is its own row under the title row (never in the icon row),
+   so it is not cut by the icons. It wraps if it is long, and never shares the title's width. */
+.mobile-explorer-count-line {
 	line-height: 1.3;
+	padding: 0 2px 2px;
+	overflow-wrap: anywhere;
 }
 
 .mobile-explorer-shortcuts {
@@ -1460,28 +1456,4 @@ body:not(.is-mobile) .mobile-explorer-item-pin svg {
 }
 .mobile-explorer-drag-ghost.has-title-lines-3 {
 	-webkit-line-clamp: 3;
-}
-
-/* --- In-list search filter (#8) --- */
-.mobile-explorer-filter-bar {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	padding: 4px 12px 8px;
-}
-
-.mobile-explorer-filter-input {
-	flex: 1 1 auto;
-	min-width: 0;
-	font-size: 1em;
-}
-
-.mobile-explorer-filter-clear {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	flex: 0 0 auto;
-	width: 32px;
-	height: 32px;
-	cursor: pointer;
 }
